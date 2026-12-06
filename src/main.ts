@@ -27,7 +27,7 @@ import {
   CitationsModule,
   CitationsSettings,
 } from "./citations/module";
-import { checkGrantStyle } from "./grantStyle";
+import { checkGrantStyle, runGrantCheckRaw } from "./grantStyle";
 
 /**
  * Scriptorium — akadémiai íróműhely.
@@ -131,6 +131,14 @@ export default class ScriptoriumPlugin extends Plugin {
           histDepth: () => this.settings.histDepth ?? 5,
           requestSnapshot: (file, immediate) =>
             this.requestSnapshot(file, immediate),
+          grantCheck: (text) =>
+            runGrantCheckRaw(
+              {
+                pythonPath: this.settings.pythonPath,
+                scriptPath: this.settings.grantStylePath,
+              },
+              text,
+            ),
         }),
     );
     this.addCommand({

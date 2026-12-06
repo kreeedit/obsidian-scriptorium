@@ -90,3 +90,19 @@
 /* ── Író-fókusz mód ── */
 .cm-line.pp-focus-dim { opacity: 0.16; transition: opacity 0.25s ease; }
 .cm-line.pp-focus-ctx { opacity: 0.55; transition: opacity 0.25s ease; }
+
+
+/* ── Élő grant-metrika sáv ── */
+.pp-gm { border-bottom: 2px solid var(--background-modifier-border); padding: 4px 6px 6px; margin-bottom: 4px; font-size: 0.78em; }
+.pp-gm-head { font-weight: 700; margin-bottom: 3px; }
+.pp-gm-allok { color: var(--color-green, #2e7d32); font-weight: 700; }
+.pp-gm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 10px; }
+.pp-gm-row { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; overflow: hidden; }
+.pp-gm-dot { width: 1em; }
+.pp-gm-ok { color: var(--color-green, #2e7d32); }
+.pp-gm-ok .pp-gm-val { color: var(--color-green, #2e7d32); }
+.pp-gm-miss { color: var(--text-muted); }
+.pp-gm-miss .pp-gm-dot { color: var(--text-faint); }
+.pp-gm-label { overflow: hidden; text-overflow: ellipsis; }
+.pp-gm-val { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pp-gm-arch { margin-top: 3px; letter-spacing: 0.5px; }

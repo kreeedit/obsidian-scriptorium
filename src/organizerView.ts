@@ -23,6 +23,22 @@ export interface OrganizerHost {
   store: HistoryStore;
   histDepth(): number;
   requestSnapshot(file: TFile, immediate: boolean): void;
+  /** Grant-stílus Tier1 ellenőrzés egy bekezdésen (null = motor nem elérhető). */
+  grantCheck?(text: string): Promise<GrantCheckLike | null>;
+}
+
+/** A grant_style_check.py kimenetének a metrika-sávhoz szükséges szelete. */
+export interface GrantCheckLike {
+  hard_fails: { rule: string }[];
+  warnings: { rule: string }[];
+  profile: {
+    sentences: number;
+    words_no_citations: number;
+    s1_words: number;
+    burstiness_ok_ratio: number;
+    fronted_subordinate: number;
+    archetypes: string[];
+  };
 }
 
 /**
@@ -306,6 +322,11 @@ export class OrganizerView extends ItemView {
   private dragCount = 0;
   private host: OrganizerHost | null;
 
+  // élő grant-metrika sáv állapota
+  private metricsEl!: HTMLElement;
+  private gmTimer: number | null = null;
+  private gmLastText: string | null = null;
+
   // történet-panel állapota
   private lastCursorUnit = -1;
   private histMode: "sites" | "diff" = "sites";
@@ -330,6 +351,7 @@ export class OrganizerView extends ItemView {
   async onOpen(): Promise<void> {
     this.contentEl.empty();
     this.contentEl.addClass("pp-organizer");
+    this.metricsEl = this.contentEl.createDiv({ cls: "pp-gm" });
     this.listEl = this.contentEl.createDiv({ cls: "pp-organizer-list" });
     this.histEl = this.contentEl.createDiv({ cls: "pp-hist" });
 
@@ -498,6 +520,7 @@ export class OrganizerView extends ItemView {
       this.lastCursorUnit = idx;
       this.histPageIdx = -1;
       void this.renderHistory(idx);
+      this.scheduleMetrics(idx);
     } else if (this.model.units[idx]?.type === "paragraph") {
       // ugyanaz a blokk — csak ha a szövege változott, frissítünk
       const u = this.model.units[idx];
@@ -505,8 +528,106 @@ export class OrganizerView extends ItemView {
       const text = u.end <= raw.length ? raw.slice(u.start, u.end) : null;
       if (text !== null && text !== this.histParaText) {
         void this.renderHistory(idx);
+        this.scheduleMetrics(idx);
       }
     }
+  }
+
+  // ── Élő grant-metrika sáv ────────────────────────────────────────────────
+
+  private scheduleMetrics(unitIdx: number): void {
+    if (!this.host?.grantCheck) return;
+    if (this.gmTimer !== null) window.clearTimeout(this.gmTimer);
+    this.gmTimer = window.setTimeout(() => {
+      this.gmTimer = null;
+      void this.renderMetrics(unitIdx);
+    }, 1200);
+  }
+
+  private async renderMetrics(unitIdx: number): Promise<void> {
+    if (!this.host?.grantCheck || !this.model) return;
+    const editor = this.trackedEditor();
+    const u = this.model.units[unitIdx];
+    if (!editor || !u || u.type !== "paragraph") {
+      this.metricsEl.empty();
+      this.metricsEl.createDiv({
+        cls: "pp-gm-row pp-hist-muted",
+        text: "Grant-metrika: állj bekezdésbe",
+      });
+      this.gmLastText = null;
+      return;
+    }
+    const raw = editor.getValue();
+    if (u.end > raw.length) return;
+    const text = raw.slice(u.start, u.end);
+    if (text === this.gmLastText) return;
+
+    const res = await this.host.grantCheck(text);
+    this.gmLastText = text;
+    this.metricsEl.empty();
+    if (!res) {
+      this.metricsEl.createDiv({
+        cls: "pp-gm-row pp-hist-muted",
+        text: "Grant-metrika: motor nem elérhető",
+      });
+      return;
+    }
+
+    const p = res.profile;
+    const count = (ch: { rule: string }[], ...rules: string[]) =>
+      ch.filter((f) => rules.includes(f.rule)).length;
+    const pairs = Math.max(0, p.sentences - 1);
+    const burstPct = Math.round((p.burstiness_ok_ratio ?? 0) * 100);
+
+    const rows: { label: string; val: string; target: string; ok: boolean }[] = [
+      { label: "Mondat", val: String(p.sentences), target: "4–7",
+        ok: p.sentences >= 4 && p.sentences <= 7 },
+      { label: "Szó", val: String(p.words_no_citations), target: "90–180",
+        ok: p.words_no_citations >= 90 && p.words_no_citations <= 180 },
+      { label: "S1-hossz", val: `${p.s1_words}`, target: "≤18",
+        ok: p.s1_words > 0 && p.s1_words <= 18 },
+      { label: "Ritmus", val: pairs ? `${burstPct}%` : "–", target: "≥30% mind",
+        ok: pairs > 0 && p.burstiness_ok_ratio >= 1 },
+      { label: "Elölálló mellékm.", val: String(p.fronted_subordinate),
+        target: "≤1", ok: p.fronted_subordinate <= 1 },
+      { label: "Run-on", val: String(count(res.hard_fails, "run-on")),
+        target: "0", ok: count(res.hard_fails, "run-on") === 0 },
+      { label: "Tiltólista", val: String(count(res.hard_fails, "hard-ban")),
+        target: "0", ok: count(res.hard_fails, "hard-ban") === 0 },
+      { label: "Kötőszó-vég / dash",
+        val: String(count(res.hard_fails, "trailing-connector", "em-dash", "en-dash")),
+        target: "0",
+        ok: count(res.hard_fails, "trailing-connector", "em-dash", "en-dash") === 0 },
+      { label: "US-helyesírás",
+        val: String(count(res.hard_fails, "uk-spelling", "quote-punct")),
+        target: "0",
+        ok: count(res.hard_fails, "uk-spelling", "quote-punct") === 0 },
+      { label: "Azonos S-szomszéd",
+        val: String(count(res.warnings, "same-archetype")), target: "0",
+        ok: count(res.warnings, "same-archetype") === 0 },
+    ];
+
+    const okCount = rows.filter((r) => r.ok).length;
+    const head = this.metricsEl.createDiv({ cls: "pp-gm-head" });
+    head.createSpan({ text: "Grant-metrika" });
+    head.createSpan({
+      cls: okCount === rows.length ? "pp-gm-allok" : "pp-hist-muted",
+      text: ` ${okCount}/${rows.length}`,
+    });
+
+    const grid = this.metricsEl.createDiv({ cls: "pp-gm-grid" });
+    for (const r of rows) {
+      const row = grid.createDiv({
+        cls: `pp-gm-row ${r.ok ? "pp-gm-ok" : "pp-gm-miss"}`,
+      });
+      row.createSpan({ cls: "pp-gm-dot", text: r.ok ? "●" : "○" });
+      row.createSpan({ cls: "pp-gm-label", text: r.label });
+      row.createSpan({ cls: "pp-gm-val", text: `${r.val} (${r.target})` });
+    }
+    this.metricsEl.createDiv({
+      cls: "pp-gm-arch pp-hist-muted",
+      text: (p.archetypes ?? []).join("–") || "",
+    });
   }
 
   // ── Bekezdés-történet panel ──────────────────────────────────────────────

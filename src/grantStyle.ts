@@ -15,7 +15,7 @@ export interface GrantStyleHost {
   scriptPath: string;
 }
 
-interface Finding {
+export interface Finding {
   rule: string;
   sentence: number | null;
   excerpt: string;
@@ -23,12 +23,22 @@ interface Finding {
   suggest?: string;
 }
 
-interface CheckResult {
+export interface CheckProfile {
+  sentences: number;
+  words_no_citations: number;
+  s1_words: number;
+  burstiness_ok_ratio: number;
+  fronted_subordinate: number;
+  archetypes: string[];
+  [k: string]: unknown;
+}
+
+export interface CheckResult {
   ok: boolean;
   hard_fails: Finding[];
   warnings: Finding[];
   info: Finding[];
-  profile: Record<string, unknown>;
+  profile: CheckProfile;
 }
 
 function runChecker(
@@ -72,6 +82,20 @@ function paragraphAtCursor(
   const after = raw.indexOf("\n\n", off);
   const seg = raw.slice(before < 0 ? 0 : before + 2, after < 0 ? raw.length : after).trim();
   return seg || null;
+}
+
+/** Nyers ellenőrzés egyetlen bekezdésre — az élő metrika-sáv használja. */
+export async function runGrantCheckRaw(
+  host: GrantStyleHost,
+  text: string,
+): Promise<CheckResult | null> {
+  const res = await runChecker(host, text, false);
+  if (res.code === -1 || !res.out) return null;
+  try {
+    return JSON.parse(res.out) as CheckResult;
+  } catch {
+    return null;
+  }
 }
 
 export async function checkGrantStyle(
