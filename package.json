@@ -16,7 +16,7 @@
     "academic"
   ],
   "author": "",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "devDependencies": {
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",

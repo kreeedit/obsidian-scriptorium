@@ -24,4 +24,4 @@ Copy `main.js`, `manifest.json`, `styles.css` into `<vault>/.obsidian/plugins/sc
 
 ## License
 
-MIT. The citations module derives from [Citations Revived](https://github.com/kreeedit/obsidian-citation-plugin) (© 2020 Jon Gauthier, © 2026 Tamás Kovács). See [LICENSE](LICENSE).
+Apache-2.0 (see [LICENSE](LICENSE)). The citations module (`src/citations/`) derives from the MIT-licensed [Citations Revived](https://github.com/kreeedit/obsidian-citation-plugin) plugin — see [NOTICE](NOTICE) for the retained attribution.
