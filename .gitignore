@@ -1,0 +1,11 @@
+# Hidden files and directories — nothing dot-prefixed is versioned
+.*
+!.gitignore
+
+# Dependencies and build output
+node_modules/
+main.js
+*.map
+
+# Local plugin data
+data.json

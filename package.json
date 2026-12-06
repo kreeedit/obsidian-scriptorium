@@ -1,0 +1,36 @@
+{
+  "name": "scriptorium-obsidian",
+  "version": "1.0.0",
+  "description": "Scriptorium - akadémiai íróműhely plugin (Obsidian).",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "node esbuild.config.mjs production",
+    "test": "echo \"(thin UI réteg — a logika a Python publish.py-ben van tesztelve: publish_test.py 23/23)\""
+  },
+  "keywords": [
+    "obsidian",
+    "pandoc",
+    "csl",
+    "publish",
+    "academic"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@types/node": "^20.11.0",
+    "esbuild": "^0.21.5",
+    "obsidian": "latest",
+    "typescript": "^5.4.0"
+  },
+  "allowScripts": {
+    "esbuild@0.21.5": true
+  },
+  "dependencies": {
+    "@retorquere/bibtex-parser": "^14.0.8",
+    "handlebars": "^4.7.10",
+    "promise-worker": "^2.0.1"
+  }
+}

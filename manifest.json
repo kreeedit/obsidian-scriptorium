@@ -1,0 +1,10 @@
+{
+  "id": "scriptorium",
+  "name": "Scriptorium",
+  "version": "1.0.0",
+  "minAppVersion": "1.8.7",
+  "description": "Akadémiai íróműhely: hivatkozás-beszúrás (BibLaTeX/CSL-JSON), bekezdésrendező panel, író-fókusz mód, bekezdés-történet szószintű visszacseréléssel, jegyzet-tartalom beszúrás, pandoc-export (publish.py).",
+  "author": "Tamás Kovács",
+  "authorUrl": "",
+  "isDesktopOnly": true
+}

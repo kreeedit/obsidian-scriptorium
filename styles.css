@@ -1,0 +1,92 @@
+/* Pandoc Publish — minimal styling for the export modal */
+.pp-result {
+  margin-top: 12px;
+  padding: 10px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.pp-result.pp-ok {
+  border-color: var(--color-green);
+}
+.pp-result.pp-err {
+  border-color: var(--color-red);
+}
+.pp-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+/* ── Bekezdésrendező (organizer) ── */
+.pp-organizer-list { padding: 4px; }
+.pp-organizer-empty { color: var(--text-muted); padding: 12px; font-size: 0.9em; }
+.pp-card {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  margin: 3px 0;
+  font-size: 0.82em;
+  line-height: 1.3;
+  cursor: grab;
+  background: var(--background-primary);
+  user-select: none;
+}
+.pp-card:hover { background: var(--background-secondary); }
+.pp-card.is-active { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); }
+.pp-card.is-dragging { opacity: 0.4; }
+.pp-card.pp-drop-before { box-shadow: 0 -2px 0 0 var(--interactive-accent); }
+.pp-card.pp-drop-after { box-shadow: 0 2px 0 0 var(--interactive-accent); }
+.pp-card-heading { font-weight: 600; background: var(--background-secondary-alt); }
+.pp-card-heading .pp-card-title { margin-left: 4px; }
+.pp-chevron { cursor: pointer; color: var(--text-muted); }
+.pp-card-text { color: var(--text-normal); }
+.pp-card-block .pp-card-text { color: var(--text-muted); }
+
+/* ── Bekezdés-történet panel ── */
+.pp-hist { border-top: 2px solid var(--background-modifier-border); margin-top: 8px; padding: 6px 4px; font-size: 0.85em; }
+.pp-hist-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.pp-hist-title { font-weight: 600; }
+.pp-hist-modes button, .pp-hist-nav button, .pp-hist-actions button, .pp-hist-delrow button {
+  font-size: 0.85em; padding: 1px 8px; margin-left: 4px; cursor: pointer;
+}
+.pp-hist-modes button.is-on { background: var(--interactive-accent); color: var(--text-on-accent); }
+.pp-hist-body { line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow-y: auto; padding: 4px; background: var(--background-primary-alt); border-radius: 4px; }
+.pp-hist-site { background: rgba(255, 200, 0, 0.25); border-bottom: 2px solid var(--interactive-accent); cursor: pointer; border-radius: 2px; }
+.pp-hist-site:hover { background: rgba(255, 200, 0, 0.5); }
+.pp-hist-muted { color: var(--text-muted); }
+.pp-hist-nav { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.pp-del { color: var(--text-error); text-decoration: line-through; opacity: 0.8; }
+.pp-add { background: rgba(0, 200, 83, 0.18); text-decoration: none; }
+.pp-hist-actions { margin-top: 4px; }
+.pp-hist-deleted { margin-top: 6px; }
+.pp-hist-delrow { display: flex; justify-content: space-between; align-items: center; margin: 3px 0; gap: 6px; }
+
+/* ── Tartalom-beszúrás előnézeti ablak ── */
+.pp-picker-modal { width: min(760px, 90vw); }
+.pp-picker-title { font-weight: 700; font-size: 1.05em; margin-bottom: 6px; }
+.pp-picker-list { max-height: 60vh; overflow-y: auto; padding: 2px; }
+.pp-pick {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px; padding: 6px 9px; margin: 4px 0;
+  font-size: 0.9em; line-height: 1.45; white-space: pre-wrap;
+  cursor: pointer; user-select: none;
+}
+.pp-pick:hover { background: var(--background-secondary); }
+.pp-pick.is-focused { border-color: var(--text-muted); box-shadow: 0 0 0 1px var(--text-muted); }
+.pp-pick.is-selected { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); background: var(--background-secondary-alt); }
+.pp-pick-heading { font-weight: 600; background: var(--background-secondary-alt); }
+.pp-pick-meta { opacity: 0.5; font-style: italic; }
+.pp-picker-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; gap: 8px; }
+.pp-picker-status { color: var(--text-muted); font-size: 0.85em; }
+.pp-picker-footer button { margin-left: 6px; }
+
+/* ── Író-fókusz mód ── */
+.cm-line.pp-focus-dim { opacity: 0.16; transition: opacity 0.25s ease; }
+.cm-line.pp-focus-ctx { opacity: 0.55; transition: opacity 0.25s ease; }
