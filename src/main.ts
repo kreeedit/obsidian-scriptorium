@@ -22,31 +22,45 @@ import {
   FOCUS_MODE_LABELS,
   focusModeExtension,
 } from "./focusMode";
+import {
+  CITATIONS_DEFAULTS,
+  CitationsModule,
+  CitationsSettings,
+} from "./citations/module";
+import { checkGrantStyle } from "./grantStyle";
 
 /**
- * Pandoc Publish — vékony Obsidian integráció a publish.py CLI-hez.
+ * Scriptorium — akadémiai íróműhely.
  *
- * Jobb klikk ("Exportálás (pandoc)…") bármely markdown-jegyzeten → modal:
- * formátum-jelölők (tex/docx/pdf), CSL-legördülő (a csl/ könyvtárból),
- * output-mappa, "csak validáció" kapcsoló. A CLI spawn-nal fut; az eredmény
- * (és az idézet-validációs jelentés) a modalban jelenik meg.
- *
- * Elvi építészet (a paraphraser-plugin mintája): a Python CLI az
- * egyszálú-igazság; a plugin csak UI-réteg.
+ * Moduljai: hivatkozások (beolvasztott Citations Revived; WASM BibTeX-parser
+ * háttér-workerben), pandoc-export (publish.py UI), bekezdésrendező panel,
+ * író-fókusz mód, bekezdés-történet szószintű visszacseréléssel,
+ * jegyzet-tartalom beszúrás előnézeti választóval, grant-stílus ellenőrzés
+ * (grant_style_check.py Tier1).
  */
 
-export default class PandocPublishPlugin extends Plugin {
-  settings!: PandocSettings;
+export default class ScriptoriumPlugin extends Plugin {
+  settings!: ScriptoriumSettings;
   store!: HistoryStore;
+  citations!: CitationsModule;
+  focusMode: FocusMode = "off";
   private snapTimers = new Map<string, number>();
 
   async onload(): Promise<void> {
     await this.loadSettings();
-    this.addSettingTab(new PandocSettingTab(this.app, this));
-    this.store = new HistoryStore(this.app);
+    this.addSettingTab(new ScriptoriumSettingTab(this.app, this));
 
-    // Történet-események: szerkesztés/külső módosulás után (3 mp nyugalom),
-    // illetve átnevezéskor a történetfájl követi a jegyzetet.
+    // bekezdés-történet: migráció a pandoc-publish-korszakból, majd store
+    const pluginDir =
+      this.manifest.dir ?? `${this.app.vault.configDir}/plugins/scriptorium`;
+    await this.migrateHistory(pluginDir);
+    this.store = new HistoryStore(this.app, pluginDir);
+
+    // ── Hivatkozás-modul ──
+    this.citations = new CitationsModule(this, () => this.settings);
+    this.citations.init();
+
+    // történet-események
     this.registerEvent(
       this.app.metadataCache.on("changed", (f) => {
         if (f.extension === "md") this.requestSnapshot(f, false);
@@ -59,7 +73,7 @@ export default class PandocPublishPlugin extends Plugin {
       }),
     );
 
-    // Jobb klikk az editorban az aktív jegyzetre (menüpont)
+    // jobb klikk az editorban
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu: any, editor: any) => {
         const file = this.app.workspace.getActiveFile();
@@ -76,10 +90,10 @@ export default class PandocPublishPlugin extends Plugin {
             .setIcon("file-input")
             .onClick(() => openInsertNoteContentModal(this.app, editor as Editor));
         });
-      })
+      }),
     );
 
-    // Jobb klikk a fájlkezelőben (explorer) a fájlon
+    // jobb klikk a fájlkezelőben
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu: any, file) => {
         if (!(file instanceof TFile) || file.extension !== "md") return;
@@ -89,27 +103,26 @@ export default class PandocPublishPlugin extends Plugin {
             .setIcon("file-output")
             .onClick(() => this.openFor(file));
         });
-      })
+      }),
     );
 
-    // Parancs (Ctrl+P) is
+    // ── Parancsok ──
     this.addCommand({
       id: "export-pandoc-active-file",
-      name: "Pandoc Publish: aktív jegyzet exportálása (tex/docx/pdf)",
+      name: "Aktív jegyzet exportálása (pandoc: tex/docx/pdf)",
       callback: () => {
         const file = this.app.workspace.getActiveFile();
         if (file) this.openFor(file);
       },
     });
 
-    // Jegyzet-tartalom beszúrása másik jegyzetből (szerkeszthető szövegként)
     this.addCommand({
       id: "insert-note-content",
       name: "Jegyzet-tartalom beszúrása a kurzorhoz…",
       editorCallback: (editor) => openInsertNoteContentModal(this.app, editor),
     });
 
-    // ── Bekezdésrendező oldalsáv ──
+    // bekezdésrendező
     this.registerView(
       ORGANIZER_VIEW_TYPE,
       (leaf) =>
@@ -120,28 +133,54 @@ export default class PandocPublishPlugin extends Plugin {
             this.requestSnapshot(file, immediate),
         }),
     );
-
     this.addCommand({
       id: "open-organizer",
       name: "Bekezdésrendező panel megnyitása",
       callback: () => void this.activateOrganizer(),
     });
-
     this.addCommand({
       id: "block-move-up",
       name: "Blokk mozgatása felfelé",
       editorCallback: (editor) => this.moveBlock(editor, -1),
     });
-
     this.addCommand({
       id: "block-move-down",
       name: "Blokk mozgatása lefelé",
       editorCallback: (editor) => this.moveBlock(editor, +1),
     });
 
-    // ── Író-fókusz („zen") mód ──
-    this.registerEditorExtension(focusModeExtension());
+    // ── Grant-stílus (my-grant-style Tier1) ──
+    this.addCommand({
+      id: "grant-style-paragraph",
+      name: "Grant-stílus ellenőrzés: aktuális bekezdés",
+      editorCallback: (editor) =>
+        void checkGrantStyle(
+          this.app,
+          {
+            pythonPath: this.settings.pythonPath,
+            scriptPath: this.settings.grantStylePath,
+          },
+          editor,
+          false,
+        ),
+    });
+    this.addCommand({
+      id: "grant-style-note",
+      name: "Grant-stílus ellenőrzés: teljes jegyzet",
+      editorCallback: (editor) =>
+        void checkGrantStyle(
+          this.app,
+          {
+            pythonPath: this.settings.pythonPath,
+            scriptPath: this.settings.grantStylePath,
+          },
+          editor,
+          true,
+        ),
+    });
 
+    // ── Író-fókusz mód ──
+    this.registerEditorExtension(focusModeExtension());
     const focusCmd = (id: string, mode: FocusMode, name: string) =>
       this.addCommand({
         id,
@@ -163,7 +202,9 @@ export default class PandocPublishPlugin extends Plugin {
     });
   }
 
-  focusMode: FocusMode = "off";
+  onunload(): void {
+    this.citations?.unload();
+  }
 
   setFocus(editor: Editor, mode: FocusMode): void {
     const cm = (editor as any).cm;
@@ -173,11 +214,29 @@ export default class PandocPublishPlugin extends Plugin {
     new Notice(`Fókusz: ${FOCUS_MODE_LABELS[mode]}`, 1500);
   }
 
-  /**
-   * Bekezdés-snapshot kérése. Csak olyan jegyzetre fut, amely nyitva van egy
-   * szerkesztőben, vagy már van története (így a pipeline-generálta többi
-   * jegyzethez nem keletkezik fölösleges történetfájl).
-   */
+  /** A pandoc-publish-korszak történetfájljainak átvétele. */
+  async migrateHistory(pluginDir: string): Promise<void> {
+    try {
+      const oldDir = `${this.app.vault.configDir}/plugins/pandoc-publish/history`;
+      const newDir = `${pluginDir}/history`;
+      const a = this.app.vault.adapter;
+      if ((await a.exists(oldDir)) && !(await a.exists(newDir))) {
+        const files = await a.list(oldDir);
+        if (!(await a.exists(pluginDir))) await a.mkdir(pluginDir);
+        await a.mkdir(newDir);
+        for (const f of files.files) {
+          const base = f.split("/").pop();
+          await a.copy(f, `${newDir}/${base}`);
+        }
+        console.log(
+          `[scriptorium] bekezdés-történet migrálva: ${files.files.length} fájl`,
+        );
+      }
+    } catch (e) {
+      console.error("[scriptorium] történet-migrációs hiba:", e);
+    }
+  }
+
   requestSnapshot(file: TFile, immediate: boolean): void {
     const prev = this.snapTimers.get(file.path);
     if (prev !== undefined) window.clearTimeout(prev);
@@ -208,14 +267,13 @@ export default class PandocPublishPlugin extends Plugin {
     if (!editor && !(await this.store.hasHistory(file.path))) return;
     const raw = editor ? editor.getValue() : await this.app.vault.cachedRead(file);
     const paras = extractParagraphs(this.app, file, raw);
-    if (!paras) return; // a cache még nem konzisztens — a következő esemény újrapróbálja
+    if (!paras) return;
     const hist = await this.store.load(file.path);
     if (snapshotParagraphs(hist, paras, Date.now())) {
       this.store.scheduleSave(file.path);
     }
   }
 
-  /** A panel megnyitása/előhozása — zen/fókusz módban is kibontja a jobb sávot. */
   async activateOrganizer(): Promise<void> {
     let leaf = this.app.workspace.getLeavesOfType(ORGANIZER_VIEW_TYPE)[0];
     if (!leaf) {
@@ -224,12 +282,11 @@ export default class PandocPublishPlugin extends Plugin {
       leaf = right;
       await leaf.setViewState({ type: ORGANIZER_VIEW_TYPE, active: true });
     }
-    // @ts-ignore — rightSplit.expand nem publikus API, de zen módban ez hozza elő
+    // @ts-ignore — rightSplit.expand nem publikus API; zen módban ez hozza elő
     this.app.workspace.rightSplit?.expand?.();
     await this.app.workspace.revealLeaf(leaf);
   }
 
-  /** Kurzor alatti blokk (címsornál: teljes szakasz) léptetése egy szekcióval. */
   moveBlock(editor: Editor, dir: -1 | 1): void {
     const file = this.app.workspace.getActiveFile();
     if (!file) return;
@@ -244,11 +301,9 @@ export default class PandocPublishPlugin extends Plugin {
 
     const gap = dir < 0 ? idx - 1 : idx + count + 1;
     if (gap < 0 || gap > model.units.length) return;
-
     applyReorder(editor, model, idx, count, gap, file.path);
   }
 
-  /** A CLI-t elindítja a modal a választott beállításokkal. */
   openFor(file: TFile): void {
     const adapter = this.app.vault.adapter as any;
     let fullPath = file.path;
@@ -270,7 +325,6 @@ export default class PandocPublishPlugin extends Plugin {
     }).open();
   }
 
-  /** spawn a Python CLI-vel (shell nélkül); a stdout+stderr szöveget adja vissza. */
   runCli(args: string[]): Promise<{ code: number | null; out: string; err: string }> {
     return new Promise((resolve) => {
       const cwd = dirname(this.settings.scriptPath);
@@ -280,7 +334,7 @@ export default class PandocPublishPlugin extends Plugin {
       child.stdout.on("data", (d: Buffer) => (out += d.toString()));
       child.stderr.on("data", (d: Buffer) => (err += d.toString()));
       child.on("error", (e: Error) => {
-        console.error("[pandoc-publish] spawn hiba:", e);
+        console.error("[scriptorium] spawn hiba:", e);
         resolve({ code: -1, out, err: String(e) });
       });
       child.on("close", (code: number | null) => resolve({ code, out, err }));
@@ -296,24 +350,30 @@ export default class PandocPublishPlugin extends Plugin {
   }
 }
 
-interface PandocSettings {
+interface ScriptoriumSettings extends CitationsSettings {
   pythonPath: string;
   scriptPath: string;
   cslDir: string;
   histDepth: number;
+  grantStylePath: string;
 }
 
-const DEFAULT_SETTINGS: PandocSettings = {
+const VAULT = "/home/kredit/Insync/kovacstamas@outlook.com/OneDrive/obsidian";
+
+const DEFAULT_SETTINGS: ScriptoriumSettings = {
   pythonPath: "python3",
-  scriptPath: "/home/kredit/Insync/kovacstamas@outlook.com/OneDrive/obsidian/75_work_admin/publish/publish.py",
-  cslDir: "/home/kredit/Insync/kovacstamas@outlook.com/OneDrive/obsidian/75_work_admin/publish/csl",
+  scriptPath: `${VAULT}/75_work_admin/publish/publish.py`,
+  cslDir: `${VAULT}/75_work_admin/publish/csl`,
   histDepth: 5,
+  grantStylePath: `${VAULT}/75_work_admin/grant_style/grant_style_check.py`,
+  ...CITATIONS_DEFAULTS,
+  citationExportPath: "references.bib",
 };
 
-class PandocSettingTab extends PluginSettingTab {
-  plugin: PandocPublishPlugin;
+class ScriptoriumSettingTab extends PluginSettingTab {
+  plugin: ScriptoriumPlugin;
 
-  constructor(app: any, plugin: PandocPublishPlugin) {
+  constructor(app: any, plugin: ScriptoriumPlugin) {
     super(app, plugin);
     this.plugin = plugin;
   }
@@ -321,36 +381,49 @@ class PandocSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "Pandoc Publish" });
+    containerEl.createEl("h2", { text: "Scriptorium" });
 
     new Setting(containerEl)
       .setName("Python tolmács")
-      .setDesc("A python3 futtató (a PATH-ból, vagy abszolút út).")
       .addText((t) =>
-        t.setPlaceholder("python3").setValue(this.plugin.settings.pythonPath).onChange(async (v) => {
+        t.setValue(this.plugin.settings.pythonPath).onChange(async (v) => {
           this.plugin.settings.pythonPath = v.trim();
           await this.plugin.saveSettings();
-        })
+        }),
       );
 
     new Setting(containerEl)
-      .setName("CLI szkript (publish.py)")
-      .setDesc("A publish.py elérési útja (a vault 75_work_admin/publish/ mappájában).")
+      .setName("Export CLI (publish.py)")
       .addText((t) =>
-        t.setPlaceholder("/…/75_work_admin/publish/publish.py").setValue(this.plugin.settings.scriptPath).onChange(async (v) => {
+        t.setValue(this.plugin.settings.scriptPath).onChange(async (v) => {
           this.plugin.settings.scriptPath = v.trim();
           await this.plugin.saveSettings();
-        })
+        }),
       );
 
     new Setting(containerEl)
-      .setName("Csere-jelölés mélysége")
-      .setDesc(
-        "Hány korábbi változathoz képest jelölje a bekezdés-történet panel a cseréket (alapérték: 5).",
-      )
+      .setName("CSL könyvtár")
+      .addText((t) =>
+        t.setValue(this.plugin.settings.cslDir).onChange(async (v) => {
+          this.plugin.settings.cslDir = v.trim();
+          await this.plugin.saveSettings();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName("Grant-stílus ellenőrző (grant_style_check.py)")
+      .addText((t) =>
+        t.setValue(this.plugin.settings.grantStylePath).onChange(async (v) => {
+          this.plugin.settings.grantStylePath = v.trim();
+          await this.plugin.saveSettings();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName("Csere-jelölés mélysége (bekezdés-történet)")
+      .setDesc("Hány korábbi változathoz képest jelölje a cseréket (alapérték: 5).")
       .addText((t) =>
         t
-          .setPlaceholder("5")
           .setValue(String(this.plugin.settings.histDepth ?? 5))
           .onChange(async (v) => {
             const n = parseInt(v.trim(), 10);
@@ -361,14 +434,91 @@ class PandocSettingTab extends PluginSettingTab {
           }),
       );
 
+    // ── Hivatkozások ──
+    containerEl.createEl("h3", { text: "Hivatkozások" });
+
     new Setting(containerEl)
-      .setName("CSL könyvtár")
-      .setDesc("A .csl stílusfájlok mappája (a modal legördülője ezt listázza).")
+      .setName("Bibliográfia-fájl")
+      .setDesc("Abszolút út vagy a vault gyökeréhez képest (pl. references.bib).")
       .addText((t) =>
-        t.setPlaceholder("/…/75_work_admin/publish/csl").setValue(this.plugin.settings.cslDir).onChange(async (v) => {
-          this.plugin.settings.cslDir = v.trim();
-          await this.plugin.saveSettings();
-        })
+        t
+          .setValue(this.plugin.settings.citationExportPath)
+          .onChange(async (v) => {
+            this.plugin.settings.citationExportPath = v.trim();
+            await this.plugin.saveSettings();
+            this.plugin.citations.watchDatabase();
+            void this.plugin.citations.loadLibrary();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Bibliográfia-formátum")
+      .addDropdown((d) =>
+        d
+          .addOptions({ biblatex: "BibLaTeX", "csl-json": "CSL-JSON" })
+          .setValue(this.plugin.settings.citationExportFormat)
+          .onChange(async (v) => {
+            this.plugin.settings.citationExportFormat = v as
+              | "biblatex"
+              | "csl-json";
+            await this.plugin.saveSettings();
+            void this.plugin.citations.loadLibrary();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Markdown-citáció sablon (Enter)")
+      .addText((t) =>
+        t
+          .setValue(this.plugin.settings.markdownCitationTemplate)
+          .onChange(async (v) => {
+            this.plugin.settings.markdownCitationTemplate = v;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Másodlagos citáció-sablon (Shift+Enter)")
+      .addText((t) =>
+        t
+          .setValue(this.plugin.settings.alternativeMarkdownCitationTemplate)
+          .onChange(async (v) => {
+            this.plugin.settings.alternativeMarkdownCitationTemplate = v;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Literature note mappa")
+      .addText((t) =>
+        t
+          .setValue(this.plugin.settings.literatureNoteFolder)
+          .onChange(async (v) => {
+            this.plugin.settings.literatureNoteFolder = v.trim();
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Literature note cím-sablon")
+      .addText((t) =>
+        t
+          .setValue(this.plugin.settings.literatureNoteTitleTemplate)
+          .onChange(async (v) => {
+            this.plugin.settings.literatureNoteTitleTemplate = v;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Literature note tartalom-sablon")
+      .addTextArea((t) =>
+        t
+          .setValue(this.plugin.settings.literatureNoteContentTemplate)
+          .onChange(async (v) => {
+            this.plugin.settings.literatureNoteContentTemplate = v;
+            await this.plugin.saveSettings();
+          }),
       );
   }
 }

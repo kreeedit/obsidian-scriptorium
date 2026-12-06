@@ -157,9 +157,9 @@ export class HistoryStore {
   private cache = new Map<string, NoteHistory>();
   private saveTimers = new Map<string, number>();
 
-  constructor(app: App) {
+  constructor(app: App, pluginDir: string) {
     this.app = app;
-    this.dir = `${app.vault.configDir}/plugins/pandoc-publish/history`;
+    this.dir = `${pluginDir}/history`;
   }
 
   private fileFor(path: string): string {
@@ -235,7 +235,7 @@ export class HistoryStore {
           loaded.path = newPath;
           this.cache.set(newPath, loaded);
         }
-        await this.app.vault.adapter.remove(oldFp).catch(() => undefined);
+        await this.app.vault.adapter.remove(oldFp).catch((): void => { /* nem kritikus */ });
       }
       await this.saveNow(newPath);
     } catch (e) {

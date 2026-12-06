@@ -1,0 +1,200 @@
+import { App, Editor, Modal, Notice, TFile } from "obsidian";
+import { spawn } from "child_process";
+import { getModelSafe } from "./organizerView";
+
+/**
+ * Grant-stílus ellenőrzés — a 75_work_admin/grant_style/grant_style_check.py
+ * Tier1 motor vékony UI-rétege. A kurzor alatti bekezdést (vagy a teljes
+ * jegyzetet) ellenőrzi; az eredmény-modal „JSON másolása (LLM-hurok)" gombja
+ * a nyers hibalistát teszi vágólapra, hogy a my-grant-style szerkesztési kör
+ * sebészi pontossággal csak a tényleges hibákhoz nyúljon.
+ */
+
+export interface GrantStyleHost {
+  pythonPath: string;
+  scriptPath: string;
+}
+
+interface Finding {
+  rule: string;
+  sentence: number | null;
+  excerpt: string;
+  msg: string;
+  suggest?: string;
+}
+
+interface CheckResult {
+  ok: boolean;
+  hard_fails: Finding[];
+  warnings: Finding[];
+  info: Finding[];
+  profile: Record<string, unknown>;
+}
+
+function runChecker(
+  host: GrantStyleHost,
+  text: string,
+  split: boolean,
+): Promise<{ code: number | null; out: string; err: string }> {
+  return new Promise((resolve) => {
+    const args = [host.scriptPath, ...(split ? ["--split"] : [])];
+    const child = spawn(host.pythonPath || "python3", args);
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+    child.stderr.on("data", (d: Buffer) => (err += d.toString()));
+    child.on("error", (e: Error) => resolve({ code: -1, out, err: String(e) }));
+    child.on("close", (code: number | null) => resolve({ code, out, err }));
+    child.stdin.write(text, "utf-8");
+    child.stdin.end();
+  });
+}
+
+/** A kurzor alatti bekezdés szövege (az organizer blokkmodelljéből). */
+function paragraphAtCursor(
+  app: App,
+  file: TFile,
+  editor: Editor,
+): string | null {
+  const model = getModelSafe(app, file, editor);
+  const raw = editor.getValue();
+  if (model) {
+    const off = editor.posToOffset(editor.getCursor());
+    for (const u of model.units) {
+      if (u.type === "paragraph" && off >= u.start && off <= u.end && u.end <= raw.length) {
+        return raw.slice(u.start, u.end);
+      }
+    }
+  }
+  // tartalék: üres soros határolás
+  const off = editor.posToOffset(editor.getCursor());
+  const before = raw.lastIndexOf("\n\n", off);
+  const after = raw.indexOf("\n\n", off);
+  const seg = raw.slice(before < 0 ? 0 : before + 2, after < 0 ? raw.length : after).trim();
+  return seg || null;
+}
+
+export async function checkGrantStyle(
+  app: App,
+  host: GrantStyleHost,
+  editor: Editor,
+  wholeNote: boolean,
+): Promise<void> {
+  const file = app.workspace.getActiveFile();
+  if (!file) return;
+  const text = wholeNote
+    ? editor.getValue()
+    : paragraphAtCursor(app, file, editor);
+  if (!text || !text.trim()) {
+    new Notice("Nincs ellenőrizhető bekezdés a kurzornál.");
+    return;
+  }
+
+  const res = await runChecker(host, text, wholeNote);
+  if (res.code === -1 || (!res.out && res.err)) {
+    new Notice("A grant-stílus ellenőrző nem futott le (lásd konzol).");
+    console.error("[scriptorium] grant_style_check:", res.err);
+    return;
+  }
+  try {
+    const parsed = JSON.parse(res.out) as
+      | CheckResult
+      | { ok: boolean; paragraphs: CheckResult[] };
+    new GrantStyleModal(app, parsed, res.out, wholeNote).open();
+  } catch (e) {
+    console.error("[scriptorium] grant_style parse:", e, res.out.slice(0, 400));
+    new Notice("Értelmezhetetlen ellenőrző-kimenet (lásd konzol).");
+  }
+}
+
+class GrantStyleModal extends Modal {
+  constructor(
+    app: App,
+    private result: CheckResult | { ok: boolean; paragraphs: CheckResult[] },
+    private rawJson: string,
+    private wholeNote: boolean,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("pp-grant-modal");
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("div", {
+      cls: "pp-picker-title",
+      text: this.wholeNote
+        ? "Grant-stílus — teljes jegyzet"
+        : "Grant-stílus — aktuális bekezdés",
+    });
+
+    const paras: CheckResult[] =
+      "paragraphs" in this.result ? this.result.paragraphs : [this.result];
+
+    const body = contentEl.createDiv({ cls: "pp-grant-body" });
+    paras.forEach((r, pi) => {
+      if (paras.length > 1) {
+        const anyIssue = r.hard_fails.length + r.warnings.length > 0;
+        if (!anyIssue) return;
+        body.createEl("h4", { text: `Bekezdés ${pi}` });
+      }
+      const prof = r.profile as Record<string, unknown>;
+      body.createDiv({
+        cls: "pp-hist-muted",
+        text:
+          `${prof.sentences} mondat · ${prof.words_no_citations} szó · ` +
+          `S-típusok: ${(prof.archetypes as string[])?.join("–") ?? "?"} · ` +
+          `ritmus-OK: ${prof.burstiness_ok_ratio}`,
+      });
+      for (const f of r.hard_fails) {
+        const row = body.createDiv({ cls: "pp-grant-row pp-grant-hard" });
+        row.createSpan({
+          cls: "pp-grant-rule",
+          text: `✖ [${f.sentence ?? "¶"}] ${f.rule}`,
+        });
+        row.createSpan({
+          text: ` „${f.excerpt}” — ${f.msg}` + (f.suggest ? ` → ${f.suggest}` : ""),
+        });
+      }
+      for (const f of r.warnings) {
+        const row = body.createDiv({ cls: "pp-grant-row pp-grant-warn" });
+        row.createSpan({
+          cls: "pp-grant-rule",
+          text: `⚠ [${f.sentence ?? "¶"}] ${f.rule}`,
+        });
+        row.createSpan({
+          text: ` ${f.msg}` + (f.excerpt ? ` — „${f.excerpt}”` : ""),
+        });
+      }
+      for (const f of r.info ?? []) {
+        body.createDiv({ cls: "pp-grant-row pp-hist-muted" }).setText(
+          `ℹ ${f.msg}`,
+        );
+      }
+      if (r.hard_fails.length === 0 && r.warnings.length === 0) {
+        body.createDiv({ cls: "pp-grant-ok", text: "✔ Tier1: tiszta." });
+      }
+    });
+
+    const footer = contentEl.createDiv({ cls: "pp-picker-footer" });
+    const nHard = paras.reduce((s, r) => s + r.hard_fails.length, 0);
+    const nWarn = paras.reduce((s, r) => s + r.warnings.length, 0);
+    footer.createSpan({
+      cls: "pp-picker-status",
+      text: `${nHard} hard fail · ${nWarn} figyelmeztetés`,
+    });
+    const btns = footer.createDiv();
+    const copyB = btns.createEl("button", {
+      text: "JSON másolása (LLM-hurok)",
+      cls: "mod-cta",
+    });
+    copyB.onclick = () => {
+      void navigator.clipboard.writeText(this.rawJson);
+      new Notice("Hibalista-JSON a vágólapon — add át a my-grant-style körnek.");
+    };
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}

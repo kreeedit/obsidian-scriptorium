@@ -9,7 +9,7 @@ import {
   SearchMatches,
   SearchMatchPart,
 } from 'obsidian';
-import CitationPlugin from './main';
+import { CitationsModule as CitationPlugin } from './module';
 import { Entry } from './types';
 
 // Stub some methods we know are there..
