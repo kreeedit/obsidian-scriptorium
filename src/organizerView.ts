@@ -412,6 +412,8 @@ export class OrganizerView extends ItemView {
   private metricsEl!: HTMLElement;
   private gmTimer: number | null = null;
   private gmLastText: string | null = null;
+  private gmCollapsed =
+    window.localStorage.getItem("scriptorium-gm-collapsed") === "1";
 
   // történet-panel állapota
   private lastCursorUnit = -1;
@@ -696,12 +698,27 @@ export class OrganizerView extends ItemView {
     ];
 
     const okCount = rows.filter((r) => r.ok).length;
-    const head = this.metricsEl.createDiv({ cls: "pp-gm-head" });
+    const head = this.metricsEl.createDiv({ cls: "pp-gm-head pp-gm-toggle" });
+    head.createSpan({
+      cls: "pp-chevron",
+      text: this.gmCollapsed ? "▸ " : "▾ ",
+    });
     head.createSpan({ text: T.title });
     head.createSpan({
       cls: okCount === rows.length ? "pp-gm-allok" : "pp-hist-muted",
       text: ` ${okCount}/${rows.length}`,
     });
+    head.onclick = () => {
+      this.gmCollapsed = !this.gmCollapsed;
+      window.localStorage.setItem(
+        "scriptorium-gm-collapsed",
+        this.gmCollapsed ? "1" : "0",
+      );
+      this.gmLastText = null; // újrarender kényszerítése
+      void this.renderMetrics(this.lastCursorUnit);
+    };
+
+    if (this.gmCollapsed) return; // csukva csak az összegző fejléc marad
 
     const grid = this.metricsEl.createDiv({ cls: "pp-gm-grid" });
     for (const r of rows) {

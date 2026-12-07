@@ -106,3 +106,6 @@
 .pp-gm-label { overflow: hidden; text-overflow: ellipsis; }
 .pp-gm-val { margin-left: auto; font-variant-numeric: tabular-nums; }
 .pp-gm-arch { margin-top: 3px; letter-spacing: 0.5px; }
+
+.pp-gm-toggle { cursor: pointer; user-select: none; }
+.pp-gm-toggle:hover { color: var(--text-accent); }
