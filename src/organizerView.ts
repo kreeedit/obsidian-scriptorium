@@ -109,12 +109,12 @@ export interface OrganizerHost {
   store: HistoryStore;
   histDepth(): number;
   requestSnapshot(file: TFile, immediate: boolean): void;
-  /** Grant-stílus Tier1 ellenőrzés egy bekezdésen (null = motor nem elérhető). */
-  grantCheck?(text: string): Promise<GrantCheckLike | null>;
+  /** Tier1 stílus-ellenőrzés egy bekezdésen (null = motor nem elérhető). */
+  styleCheck?(text: string): Promise<StyleCheckLike | null>;
 }
 
-/** A grant_style_check.py kimenetének a metrika-sávhoz szükséges szelete. */
-export interface GrantCheckLike {
+/** A stílus-ellenőrző kimenetének a metrika-sávhoz szükséges szelete. */
+export interface StyleCheckLike {
   hard_fails: { rule: string }[];
   warnings: { rule: string }[];
   profile: {
@@ -408,7 +408,7 @@ export class OrganizerView extends ItemView {
   private dragCount = 0;
   private host: OrganizerHost | null;
 
-  // élő grant-metrika sáv állapota
+  // élő stílus-metrika sáv állapota
   private metricsEl!: HTMLElement;
   private gmTimer: number | null = null;
   private gmLastText: string | null = null;
@@ -621,10 +621,10 @@ export class OrganizerView extends ItemView {
     }
   }
 
-  // ── Élő grant-metrika sáv ────────────────────────────────────────────────
+  // ── Élő stílus-metrika sáv ───────────────────────────────────────────────
 
   private scheduleMetrics(unitIdx: number): void {
-    if (!this.host?.grantCheck) return;
+    if (!this.host?.styleCheck) return;
     if (this.gmTimer !== null) window.clearTimeout(this.gmTimer);
     this.gmTimer = window.setTimeout(() => {
       this.gmTimer = null;
@@ -633,7 +633,7 @@ export class OrganizerView extends ItemView {
   }
 
   private async renderMetrics(unitIdx: number): Promise<void> {
-    if (!this.host?.grantCheck || !this.model) return;
+    if (!this.host?.styleCheck || !this.model) return;
     const editor = this.trackedEditor();
     const u = this.model.units[unitIdx];
     const T = GM_I18N[gmLang()];
@@ -651,7 +651,7 @@ export class OrganizerView extends ItemView {
     const text = raw.slice(u.start, u.end);
     if (text === this.gmLastText) return;
 
-    const res = await this.host.grantCheck(text);
+    const res = await this.host.styleCheck(text);
     this.gmLastText = text;
     this.metricsEl.empty();
     if (!res) {

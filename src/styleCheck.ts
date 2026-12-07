@@ -3,14 +3,13 @@ import { spawn } from "child_process";
 import { getModelSafe } from "./organizerView";
 
 /**
- * Grant-stílus ellenőrzés — a 75_work_admin/grant_style/grant_style_check.py
- * Tier1 motor vékony UI-rétege. A kurzor alatti bekezdést (vagy a teljes
- * jegyzetet) ellenőrzi; az eredmény-modal „JSON másolása (LLM-hurok)" gombja
- * a nyers hibalistát teszi vágólapra, hogy a my-grant-style szerkesztési kör
- * sebészi pontossággal csak a tényleges hibákhoz nyúljon.
+ * Stílus-ellenőrzés — egy külső, bekezdés-szintű Tier1 ellenőrző szkript
+ * vékony UI-rétege. A kurzor alatti bekezdést (vagy a teljes jegyzetet)
+ * ellenőrzi; az eredmény-modal „JSON másolása (LLM-hurok)" gombja a nyers
+ * hibalistát teszi vágólapra a sebészi szerkesztési körhöz.
  */
 
-export interface GrantStyleHost {
+export interface StyleCheckHost {
   pythonPath: string;
   scriptPath: string;
 }
@@ -42,7 +41,7 @@ export interface CheckResult {
 }
 
 function runChecker(
-  host: GrantStyleHost,
+  host: StyleCheckHost,
   text: string,
   split: boolean,
 ): Promise<{ code: number | null; out: string; err: string }> {
@@ -85,8 +84,8 @@ function paragraphAtCursor(
 }
 
 /** Nyers ellenőrzés egyetlen bekezdésre — az élő metrika-sáv használja. */
-export async function runGrantCheckRaw(
-  host: GrantStyleHost,
+export async function runStyleCheckRaw(
+  host: StyleCheckHost,
   text: string,
 ): Promise<CheckResult | null> {
   const res = await runChecker(host, text, false);
@@ -98,9 +97,9 @@ export async function runGrantCheckRaw(
   }
 }
 
-export async function checkGrantStyle(
+export async function checkStyle(
   app: App,
-  host: GrantStyleHost,
+  host: StyleCheckHost,
   editor: Editor,
   wholeNote: boolean,
 ): Promise<void> {
@@ -116,22 +115,22 @@ export async function checkGrantStyle(
 
   const res = await runChecker(host, text, wholeNote);
   if (res.code === -1 || (!res.out && res.err)) {
-    new Notice("A grant-stílus ellenőrző nem futott le (lásd konzol).");
-    console.error("[scriptorium] grant_style_check:", res.err);
+    new Notice("A stílus-ellenőrző nem futott le (lásd konzol).");
+    console.error("[scriptorium] style_check:", res.err);
     return;
   }
   try {
     const parsed = JSON.parse(res.out) as
       | CheckResult
       | { ok: boolean; paragraphs: CheckResult[] };
-    new GrantStyleModal(app, parsed, res.out, wholeNote).open();
+    new StyleCheckModal(app, parsed, res.out, wholeNote).open();
   } catch (e) {
-    console.error("[scriptorium] grant_style parse:", e, res.out.slice(0, 400));
+    console.error("[scriptorium] style_check parse:", e, res.out.slice(0, 400));
     new Notice("Értelmezhetetlen ellenőrző-kimenet (lásd konzol).");
   }
 }
 
-class GrantStyleModal extends Modal {
+class StyleCheckModal extends Modal {
   constructor(
     app: App,
     private result: CheckResult | { ok: boolean; paragraphs: CheckResult[] },
@@ -142,20 +141,20 @@ class GrantStyleModal extends Modal {
   }
 
   onOpen(): void {
-    this.modalEl.addClass("pp-grant-modal");
+    this.modalEl.addClass("pp-style-modal");
     const { contentEl } = this;
     contentEl.empty();
     contentEl.createEl("div", {
       cls: "pp-picker-title",
       text: this.wholeNote
-        ? "Grant-stílus — teljes jegyzet"
-        : "Grant-stílus — aktuális bekezdés",
+        ? "Stílus — teljes jegyzet"
+        : "Stílus — aktuális bekezdés",
     });
 
     const paras: CheckResult[] =
       "paragraphs" in this.result ? this.result.paragraphs : [this.result];
 
-    const body = contentEl.createDiv({ cls: "pp-grant-body" });
+    const body = contentEl.createDiv({ cls: "pp-style-body" });
     paras.forEach((r, pi) => {
       if (paras.length > 1) {
         const anyIssue = r.hard_fails.length + r.warnings.length > 0;
@@ -171,9 +170,9 @@ class GrantStyleModal extends Modal {
           `ritmus-OK: ${prof.burstiness_ok_ratio}`,
       });
       for (const f of r.hard_fails) {
-        const row = body.createDiv({ cls: "pp-grant-row pp-grant-hard" });
+        const row = body.createDiv({ cls: "pp-style-row pp-style-hard" });
         row.createSpan({
-          cls: "pp-grant-rule",
+          cls: "pp-style-rule",
           text: `✖ [${f.sentence ?? "¶"}] ${f.rule}`,
         });
         row.createSpan({
@@ -181,9 +180,9 @@ class GrantStyleModal extends Modal {
         });
       }
       for (const f of r.warnings) {
-        const row = body.createDiv({ cls: "pp-grant-row pp-grant-warn" });
+        const row = body.createDiv({ cls: "pp-style-row pp-style-warn" });
         row.createSpan({
-          cls: "pp-grant-rule",
+          cls: "pp-style-rule",
           text: `⚠ [${f.sentence ?? "¶"}] ${f.rule}`,
         });
         row.createSpan({
@@ -191,12 +190,12 @@ class GrantStyleModal extends Modal {
         });
       }
       for (const f of r.info ?? []) {
-        body.createDiv({ cls: "pp-grant-row pp-hist-muted" }).setText(
+        body.createDiv({ cls: "pp-style-row pp-hist-muted" }).setText(
           `ℹ ${f.msg}`,
         );
       }
       if (r.hard_fails.length === 0 && r.warnings.length === 0) {
-        body.createDiv({ cls: "pp-grant-ok", text: "✔ Tier1: tiszta." });
+        body.createDiv({ cls: "pp-style-ok", text: "✔ Tier1: tiszta." });
       }
     });
 
@@ -214,7 +213,7 @@ class GrantStyleModal extends Modal {
     });
     copyB.onclick = () => {
       void navigator.clipboard.writeText(this.rawJson);
-      new Notice("Hibalista-JSON a vágólapon — add át a my-grant-style körnek.");
+      new Notice("Hibalista-JSON a vágólapon — add át a szerkesztési körnek.");
     };
   }
 

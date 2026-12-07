@@ -27,7 +27,7 @@ import {
   CitationsModule,
   CitationsSettings,
 } from "./citations/module";
-import { checkGrantStyle, runGrantCheckRaw } from "./grantStyle";
+import { checkStyle, runStyleCheckRaw } from "./styleCheck";
 
 /**
  * Scriptorium — akadémiai íróműhely.
@@ -35,8 +35,8 @@ import { checkGrantStyle, runGrantCheckRaw } from "./grantStyle";
  * Moduljai: hivatkozások (beolvasztott Citations Revived; WASM BibTeX-parser
  * háttér-workerben), pandoc-export (publish.py UI), bekezdésrendező panel,
  * író-fókusz mód, bekezdés-történet szószintű visszacseréléssel,
- * jegyzet-tartalom beszúrás előnézeti választóval, grant-stílus ellenőrzés
- * (grant_style_check.py Tier1).
+ * jegyzet-tartalom beszúrás előnézeti választóval, stílus-ellenőrzés
+ * (külső Tier1 motor).
  */
 
 export default class ScriptoriumPlugin extends Plugin {
@@ -131,11 +131,11 @@ export default class ScriptoriumPlugin extends Plugin {
           histDepth: () => this.settings.histDepth ?? 5,
           requestSnapshot: (file, immediate) =>
             this.requestSnapshot(file, immediate),
-          grantCheck: (text) =>
-            runGrantCheckRaw(
+          styleCheck: (text) =>
+            runStyleCheckRaw(
               {
                 pythonPath: this.settings.pythonPath,
-                scriptPath: this.settings.grantStylePath,
+                scriptPath: this.settings.styleCheckPath,
               },
               text,
             ),
@@ -157,30 +157,30 @@ export default class ScriptoriumPlugin extends Plugin {
       editorCallback: (editor) => this.moveBlock(editor, +1),
     });
 
-    // ── Grant-stílus (my-grant-style Tier1) ──
+    // ── Stílus-ellenőrzés (külső Tier1 motor) ──
     this.addCommand({
-      id: "grant-style-paragraph",
-      name: "Grant-stílus ellenőrzés: aktuális bekezdés",
+      id: "style-check-paragraph",
+      name: "Stílus-ellenőrzés: aktuális bekezdés",
       editorCallback: (editor) =>
-        void checkGrantStyle(
+        void checkStyle(
           this.app,
           {
             pythonPath: this.settings.pythonPath,
-            scriptPath: this.settings.grantStylePath,
+            scriptPath: this.settings.styleCheckPath,
           },
           editor,
           false,
         ),
     });
     this.addCommand({
-      id: "grant-style-note",
-      name: "Grant-stílus ellenőrzés: teljes jegyzet",
+      id: "style-check-note",
+      name: "Stílus-ellenőrzés: teljes jegyzet",
       editorCallback: (editor) =>
-        void checkGrantStyle(
+        void checkStyle(
           this.app,
           {
             pythonPath: this.settings.pythonPath,
-            scriptPath: this.settings.grantStylePath,
+            scriptPath: this.settings.styleCheckPath,
           },
           editor,
           true,
@@ -350,7 +350,18 @@ export default class ScriptoriumPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const data = (await this.loadData()) as Record<string, unknown> | null;
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+    // korábbi beállítás-kulcs átvétele (régi mezőnév-változat)
+    if (data && !data["styleCheckPath"]) {
+      const legacyKey = Object.keys(data).find(
+        (k) => k !== "styleCheckPath" && /stylepath$/i.test(k),
+      );
+      const legacy = legacyKey ? data[legacyKey] : undefined;
+      if (typeof legacy === "string" && legacy) {
+        this.settings.styleCheckPath = legacy;
+      }
+    }
   }
 
   async saveSettings(): Promise<void> {
@@ -363,7 +374,7 @@ interface ScriptoriumSettings extends CitationsSettings {
   scriptPath: string;
   cslDir: string;
   histDepth: number;
-  grantStylePath: string;
+  styleCheckPath: string;
 }
 
 const VAULT = "/home/kredit/Insync/kovacstamas@outlook.com/OneDrive/obsidian";
@@ -373,7 +384,7 @@ const DEFAULT_SETTINGS: ScriptoriumSettings = {
   scriptPath: `${VAULT}/75_work_admin/publish/publish.py`,
   cslDir: `${VAULT}/75_work_admin/publish/csl`,
   histDepth: 5,
-  grantStylePath: `${VAULT}/75_work_admin/grant_style/grant_style_check.py`,
+  styleCheckPath: `${VAULT}/75_work_admin/style_check.py`,
   ...CITATIONS_DEFAULTS,
   citationExportPath: "references.bib",
 };
@@ -419,10 +430,10 @@ class ScriptoriumSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Grant-stílus ellenőrző (grant_style_check.py)")
+      .setName("Stílus-ellenőrző szkript")
       .addText((t) =>
-        t.setValue(this.plugin.settings.grantStylePath).onChange(async (v) => {
-          this.plugin.settings.grantStylePath = v.trim();
+        t.setValue(this.plugin.settings.styleCheckPath).onChange(async (v) => {
+          this.plugin.settings.styleCheckPath = v.trim();
           await this.plugin.saveSettings();
         }),
       );

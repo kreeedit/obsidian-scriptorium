@@ -92,7 +92,7 @@
 .cm-line.pp-focus-ctx { opacity: 0.55; transition: opacity 0.25s ease; }
 
 
-/* ── Élő grant-metrika sáv ── */
+/* ── Élő stílus-metrika sáv ── */
 .pp-gm { border-bottom: 2px solid var(--background-modifier-border); padding: 4px 6px 6px; margin-bottom: 4px; font-size: 0.78em; }
 .pp-gm-head { font-weight: 700; margin-bottom: 3px; }
 .pp-gm-allok { color: var(--color-green, #2e7d32); font-weight: 700; }
