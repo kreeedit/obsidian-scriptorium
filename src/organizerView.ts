@@ -93,8 +93,15 @@ const GM_I18N: Record<"hu" | "en", {
 };
 
 function gmLang(): "hu" | "en" {
-  const l = window.localStorage.getItem("language") ?? "en";
-  return l.startsWith("hu") ? "hu" : "en";
+  // Az Obsidian tényleges UI-nyelve az i18next-ből jön (akkor is helyes, ha a
+  // nyelv a rendszer-locale-ból öröklődik és a localStorage-kulcs üres).
+  const l =
+    (window as unknown as { i18next?: { language?: string } }).i18next
+      ?.language ??
+    window.localStorage.getItem("language") ??
+    navigator.language ??
+    "en";
+  return String(l).toLowerCase().startsWith("hu") ? "hu" : "en";
 }
 
 /** A plugin által a nézetnek átadott szolgáltatások. */
