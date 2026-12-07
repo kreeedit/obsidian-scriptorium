@@ -5,6 +5,7 @@ import {
   MarkdownView,
   Menu,
   Notice,
+  setTooltip,
   TFile,
   WorkspaceLeaf,
 } from "obsidian";
@@ -17,6 +18,84 @@ import {
   similarity,
   tokenize,
 } from "./paragraphHistory";
+
+// ── Metrika-sáv i18n (az Obsidian felület-nyelvét követi) ──────────────────
+
+type GmKey =
+  | "sentences" | "words" | "s1" | "rhythm" | "fronted"
+  | "runon" | "banlist" | "trailing" | "us" | "arch";
+
+const GM_I18N: Record<"hu" | "en", {
+  title: string;
+  standInParagraph: string;
+  engineMissing: string;
+  labels: Record<GmKey, string>;
+  tips: Record<GmKey, string>;
+}> = {
+  hu: {
+    title: "Metrika",
+    standInParagraph: "Metrika: állj bekezdésbe",
+    engineMissing: "Metrika: az ellenőrző-motor nem elérhető",
+    labels: {
+      sentences: "Mondat",
+      words: "Szó",
+      s1: "S1-hossz",
+      rhythm: "Ritmus",
+      fronted: "Elölálló mellékm.",
+      runon: "Run-on",
+      banlist: "Tiltólista",
+      trailing: "Kötőszó-vég / dash",
+      us: "US-helyesírás",
+      arch: "Azonos S-szomszéd",
+    },
+    tips: {
+      sentences: "Mondatok száma a bekezdésben. Cél: 4–7 — egy gondolat, teljes ív.",
+      words: "Szószám a zárójeles/pandoc-citációk nélkül. Cél: 90–180.",
+      s1: "A nyitó (téma)mondat hossza. Cél: ≤18 szó — rövid, állításszerű belépő.",
+      rhythm: "Szomszédos mondatok hosszkülönbsége ≥30% (burstiness) — monotónia ellen. Zöld, ha minden párra teljesül.",
+      fronted: "Although/While/Because/Whereas kezdetű mondatok száma. Max 1 bekezdésenként.",
+      runon: "Túlfutó mondatok: >34 szó, >4 vessző vagy >1 tagmondat-koordinátor (and/but/so).",
+      banlist: "Tiltott kifejezések: hype (groundbreaking), töltelék (in order to), dummy subject (It is clear that…), redundáns párok (end result).",
+      trailing: "Mondatvégi however/though/therefore (citáció előtt is) és em/en-dash tagolásra.",
+      us: "Brit helyesírás (-ise, -our, -re, labelled…) és idéző jelen kívüli írásjel.",
+      arch: "Két szomszédos, azonos S-típusú (S2/S3/S5/S6) mondat — szerkezeti ismétlődés.",
+    },
+  },
+  en: {
+    title: "Metrics",
+    standInParagraph: "Metrics: place the cursor in a paragraph",
+    engineMissing: "Metrics: checker engine unavailable",
+    labels: {
+      sentences: "Sentences",
+      words: "Words",
+      s1: "S1 length",
+      rhythm: "Rhythm",
+      fronted: "Fronted clauses",
+      runon: "Run-ons",
+      banlist: "Ban list",
+      trailing: "Trailing conn./dash",
+      us: "US spelling",
+      arch: "Same-archetype pair",
+    },
+    tips: {
+      sentences: "Sentences in the paragraph. Target: 4–7 — one idea, full arc.",
+      words: "Word count excluding parenthetical/pandoc citations. Target: 90–180.",
+      s1: "Length of the opening (topic) sentence. Target: ≤18 words.",
+      rhythm: "Adjacent sentences differ in length by ≥30% (burstiness). Green when every pair alternates.",
+      fronted: "Sentences opening with Although/While/Because/Whereas. Max 1 per paragraph.",
+      runon: "Run-on candidates: >34 words, >4 commas, or >1 clause-level coordinator (and/but/so).",
+      banlist: "Banned phrases: hype (groundbreaking), filler (in order to), dummy subjects (It is clear that…), redundant pairs (end result).",
+      trailing: "Sentence-final however/though/therefore (even before a citation) and em/en dashes as punctuation.",
+      us: "British spellings (-ise, -our, -re, labelled…) and punctuation outside closing quotes.",
+      arch: "Two adjacent sentences of the same archetype (S2/S3/S5/S6) — structural repetition.",
+    },
+  },
+};
+
+function gmLang(): "hu" | "en" {
+  const l = window.localStorage.getItem("language") ?? "en";
+  return l.startsWith("hu") ? "hu" : "en";
+}
 
 /** A plugin által a nézetnek átadott szolgáltatások. */
 export interface OrganizerHost {
@@ -548,11 +627,12 @@ export class OrganizerView extends ItemView {
     if (!this.host?.grantCheck || !this.model) return;
     const editor = this.trackedEditor();
     const u = this.model.units[unitIdx];
+    const T = GM_I18N[gmLang()];
     if (!editor || !u || u.type !== "paragraph") {
       this.metricsEl.empty();
       this.metricsEl.createDiv({
         cls: "pp-gm-row pp-hist-muted",
-        text: "Grant-metrika: állj bekezdésbe",
+        text: T.standInParagraph,
       });
       this.gmLastText = null;
       return;
@@ -568,7 +648,7 @@ export class OrganizerView extends ItemView {
     if (!res) {
       this.metricsEl.createDiv({
         cls: "pp-gm-row pp-hist-muted",
-        text: "Grant-metrika: motor nem elérhető",
+        text: T.engineMissing,
       });
       return;
     }
@@ -579,37 +659,38 @@ export class OrganizerView extends ItemView {
     const pairs = Math.max(0, p.sentences - 1);
     const burstPct = Math.round((p.burstiness_ok_ratio ?? 0) * 100);
 
-    const rows: { label: string; val: string; target: string; ok: boolean }[] = [
-      { label: "Mondat", val: String(p.sentences), target: "4–7",
+    const rows: { key: GmKey; val: string; target: string; ok: boolean }[] = [
+      { key: "sentences", val: String(p.sentences), target: "4–7",
         ok: p.sentences >= 4 && p.sentences <= 7 },
-      { label: "Szó", val: String(p.words_no_citations), target: "90–180",
+      { key: "words", val: String(p.words_no_citations), target: "90–180",
         ok: p.words_no_citations >= 90 && p.words_no_citations <= 180 },
-      { label: "S1-hossz", val: `${p.s1_words}`, target: "≤18",
+      { key: "s1", val: `${p.s1_words}`, target: "≤18",
         ok: p.s1_words > 0 && p.s1_words <= 18 },
-      { label: "Ritmus", val: pairs ? `${burstPct}%` : "–", target: "≥30% mind",
+      { key: "rhythm", val: pairs ? `${burstPct}%` : "–",
+        target: gmLang() === "hu" ? "≥30% mind" : "≥30% all",
         ok: pairs > 0 && p.burstiness_ok_ratio >= 1 },
-      { label: "Elölálló mellékm.", val: String(p.fronted_subordinate),
+      { key: "fronted", val: String(p.fronted_subordinate),
         target: "≤1", ok: p.fronted_subordinate <= 1 },
-      { label: "Run-on", val: String(count(res.hard_fails, "run-on")),
+      { key: "runon", val: String(count(res.hard_fails, "run-on")),
         target: "0", ok: count(res.hard_fails, "run-on") === 0 },
-      { label: "Tiltólista", val: String(count(res.hard_fails, "hard-ban")),
+      { key: "banlist", val: String(count(res.hard_fails, "hard-ban")),
         target: "0", ok: count(res.hard_fails, "hard-ban") === 0 },
-      { label: "Kötőszó-vég / dash",
+      { key: "trailing",
         val: String(count(res.hard_fails, "trailing-connector", "em-dash", "en-dash")),
         target: "0",
         ok: count(res.hard_fails, "trailing-connector", "em-dash", "en-dash") === 0 },
-      { label: "US-helyesírás",
+      { key: "us",
         val: String(count(res.hard_fails, "uk-spelling", "quote-punct")),
         target: "0",
         ok: count(res.hard_fails, "uk-spelling", "quote-punct") === 0 },
-      { label: "Azonos S-szomszéd",
+      { key: "arch",
         val: String(count(res.warnings, "same-archetype")), target: "0",
         ok: count(res.warnings, "same-archetype") === 0 },
     ];
 
     const okCount = rows.filter((r) => r.ok).length;
     const head = this.metricsEl.createDiv({ cls: "pp-gm-head" });
-    head.createSpan({ text: "Grant-metrika" });
+    head.createSpan({ text: T.title });
     head.createSpan({
       cls: okCount === rows.length ? "pp-gm-allok" : "pp-hist-muted",
       text: ` ${okCount}/${rows.length}`,
@@ -621,8 +702,9 @@ export class OrganizerView extends ItemView {
         cls: `pp-gm-row ${r.ok ? "pp-gm-ok" : "pp-gm-miss"}`,
       });
       row.createSpan({ cls: "pp-gm-dot", text: r.ok ? "●" : "○" });
-      row.createSpan({ cls: "pp-gm-label", text: r.label });
+      row.createSpan({ cls: "pp-gm-label", text: T.labels[r.key] });
       row.createSpan({ cls: "pp-gm-val", text: `${r.val} (${r.target})` });
+      setTooltip(row, T.tips[r.key], { placement: "left" });
     }
     this.metricsEl.createDiv({
       cls: "pp-gm-arch pp-hist-muted",
