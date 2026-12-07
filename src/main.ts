@@ -351,7 +351,9 @@ export default class ScriptoriumPlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const data = (await this.loadData()) as Record<string, unknown> | null;
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+    // A vault útvonala gépenként más (laptop: /home/kredit, workstation: /home/tamask) — futásidőben oldjuk fel.
+    const vault: string = (this.app.vault.adapter as any).getBasePath?.() ?? "";
+    this.settings = Object.assign({}, defaultSettings(vault), data);
     // korábbi beállítás-kulcs átvétele (régi mezőnév-változat)
     if (data && !data["styleCheckPath"]) {
       const legacyKey = Object.keys(data).find(
@@ -377,17 +379,15 @@ interface ScriptoriumSettings extends CitationsSettings {
   styleCheckPath: string;
 }
 
-const VAULT = "/home/kredit/Insync/kovacstamas@outlook.com/OneDrive/obsidian";
-
-const DEFAULT_SETTINGS: ScriptoriumSettings = {
+const defaultSettings = (vault: string): ScriptoriumSettings => ({
   pythonPath: "python3",
-  scriptPath: `${VAULT}/75_work_admin/publish/publish.py`,
-  cslDir: `${VAULT}/75_work_admin/publish/csl`,
+  scriptPath: `${vault}/75_work_admin/publish/publish.py`,
+  cslDir: `${vault}/75_work_admin/publish/csl`,
   histDepth: 5,
-  styleCheckPath: `${VAULT}/75_work_admin/style_check.py`,
+  styleCheckPath: `${vault}/75_work_admin/style_check.py`,
   ...CITATIONS_DEFAULTS,
   citationExportPath: "references.bib",
-};
+});
 
 class ScriptoriumSettingTab extends PluginSettingTab {
   plugin: ScriptoriumPlugin;
