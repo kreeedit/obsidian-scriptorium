@@ -1,5 +1,7 @@
 import { Editor, Notice, Plugin, PluginSettingTab, Setting, TFile } from "obsidian";
 import { spawn } from "child_process";
+import { homedir } from "os";
+import { join } from "path";
 import { dirname } from "path";
 import { ExportModal } from "./exportModal";
 import { openInsertNoteContentModal } from "./insertNoteContent";
@@ -351,9 +353,8 @@ export default class ScriptoriumPlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const data = (await this.loadData()) as Record<string, unknown> | null;
-    // A vault útvonala gépenként más (laptop: /home/kredit, workstation: /home/tamask) — futásidőben oldjuk fel.
-    const vault: string = (this.app.vault.adapter as any).getBasePath?.() ?? "";
-    this.settings = Object.assign({}, defaultSettings(vault), data);
+    // A szkriptek a ~/github/vault-tools repóban élnek; a $HOME gépenként más (laptop: /home/kredit, workstation: /home/tamask).
+    this.settings = Object.assign({}, defaultSettings(join(homedir(), "github", "vault-tools")), data);
     // korábbi beállítás-kulcs átvétele (régi mezőnév-változat)
     if (data && !data["styleCheckPath"]) {
       const legacyKey = Object.keys(data).find(
@@ -379,12 +380,12 @@ interface ScriptoriumSettings extends CitationsSettings {
   styleCheckPath: string;
 }
 
-const defaultSettings = (vault: string): ScriptoriumSettings => ({
+const defaultSettings = (tools: string): ScriptoriumSettings => ({
   pythonPath: "python3",
-  scriptPath: `${vault}/75_work_admin/publish/publish.py`,
-  cslDir: `${vault}/75_work_admin/publish/csl`,
+  scriptPath: `${tools}/publish/publish.py`,
+  cslDir: `${tools}/publish/csl`,
   histDepth: 5,
-  styleCheckPath: `${vault}/75_work_admin/style_check.py`,
+  styleCheckPath: `${tools}/style_check.py`,
   ...CITATIONS_DEFAULTS,
   citationExportPath: "references.bib",
 });
