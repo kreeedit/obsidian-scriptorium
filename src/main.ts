@@ -1,8 +1,7 @@
 import { Editor, Notice, Plugin, PluginSettingTab, Setting, TFile } from "obsidian";
 import { spawn } from "child_process";
 import { homedir } from "os";
-import { join } from "path";
-import { dirname } from "path";
+import { dirname, join } from "path";
 import { ExportModal } from "./exportModal";
 import { openInsertNoteContentModal } from "./insertNoteContent";
 import {
