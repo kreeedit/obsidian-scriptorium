@@ -84,7 +84,11 @@ class SearchModal extends FuzzySuggestModal<Entry> {
   }
 
   getItemText(item: Entry): string {
-    return `${item.title} ${item.authorString} ${item.year}`;
+    // A citekey (item.id) a lista VÉGÉN áll, hogy a renderSuggestion
+    // kiemelés-offsetjei (cím + szerzők) változatlanok maradjanak. Így a
+    // „szerzőÉv" alakú BibTeX-kulcs begépelése is találatot ad akkor is,
+    // ha a szerzőnév ékezetes alakban áll a bibliográfiában.
+    return `${item.title} ${item.authorString} ${item.year} ${item.id}`;
   }
 
   setLoading(loading: boolean): void {
