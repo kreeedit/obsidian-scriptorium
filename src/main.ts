@@ -29,8 +29,8 @@ import {
   CitationsModule,
   CitationsSettings,
 } from "./citations/module";
-import { checkStyle, runStyleCheckDoc, runStyleCheckRaw } from "./styleCheck";
-import { blocks, clearMarks, marksFor, setMarks, skipBlock, styleMarksExtension } from "./styleMarks";
+import { checkStyle, runStyleCheckDoc, runStyleCheckRaw, runSuggest } from "./styleCheck";
+import { blocks, clearMarks, marksFor, setMarks, setSuggester, skipBlock, styleMarksExtension } from "./styleMarks";
 
 /**
  * Scriptorium — akadémiai íróműhely.
@@ -193,6 +193,7 @@ export default class ScriptoriumPlugin extends Plugin {
 
     // ── Élő stílus-aláhúzás (kattintásra csere) ──
     this.registerEditorExtension(styleMarksExtension());
+    setSuggester((req) => runSuggest(this.styleHost, req));
     this.addCommand({
       id: "style-marks-toggle",
       name: "Stílus-aláhúzás be/ki (pontozott jelölés, kattintásra csere)",

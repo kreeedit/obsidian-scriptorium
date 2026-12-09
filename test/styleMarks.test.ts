@@ -2,7 +2,7 @@
 import { spawnSync } from "child_process";
 import { homedir } from "os";
 import { Text } from "@codemirror/state";
-import { blocks, marksFor, replacementChanges, skipBlock } from "../src/styleMarks";
+import { blocks, marksFor, replacementChanges, sentenceAt, skipBlock } from "../src/styleMarks";
 
 let failed = 0;
 const ok = (c: boolean, m: string) => { console.log(`${c ? "✓" : "✗"} ${m}`); if (!c) failed++; };
@@ -28,6 +28,10 @@ const out2 = JSON.parse(spawnSync("python3", [`${homedir()}/github/vault-tools/s
 const flow = marksFor(doc2, 0, out2).find((m) => m.kind === "flow");
 ok(!!flow && doc2.slice(flow.from, flow.to) === "They worked", "ritmus: a mondat eleje aláhúzva");
 ok(flow?.replace[0]?.label === "S5 összevonás (;)" && flow.replace[0].orig === doc2, "ritmus: S5 összevonás a két mondatra");
+
+const sa = sentenceAt("Intro.\n\nThe registers survive (Kehr 1901). They were copied in Rome. Then lost.", 45);
+ok(sa?.text === "They were copied in Rome." && sa.prev === "The registers survive (Kehr 1901)." && sa.next === "Then lost.",
+   `sentenceAt: mondat + szomszédok (${sa?.text})`);
 
 const t = Text.of(["Moreover, the corpus is very large."]);
 const apply = (from: number, to: number, rep: string) => {

@@ -4,7 +4,7 @@ await esbuild.build({
   outfile: "test/.out.mjs", logLevel: "error",
   plugins: [{ name: "stub", setup(b) {
     b.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "stub" }));
-    b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export class Menu {}; export class Notice {}" }));
+    b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export class Menu {}; export class Notice { hide() {} }" }));
   } }],
 });
 await import("./.out.mjs");

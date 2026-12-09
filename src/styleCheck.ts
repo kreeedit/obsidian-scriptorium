@@ -111,6 +111,32 @@ export async function runStyleCheckRaw(
   }
 }
 
+/** LLM-es mondat-javaslatok (vault-tools/grant_style/suggest_llm.py, a stílus-szkript mellől). */
+export function runSuggest(
+  host: StyleCheckHost,
+  req: object,
+): Promise<{ variants?: { label: string; text: string }[]; error?: string }> {
+  return new Promise((resolve) => {
+    const script = `${host.scriptPath.replace(/[^/\\]+$/, "")}grant_style/suggest_llm.py`;
+    const child = spawn(host.pythonPath || "python3", [script]);
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+    child.stderr.on("data", (d: Buffer) => (err += d.toString()));
+    child.on("error", (e: Error) => resolve({ error: String(e) }));
+    child.on("close", () => {
+      try {
+        resolve(JSON.parse(out));
+      } catch {
+        console.error("[scriptorium] suggest_llm:", out.slice(0, 300), err.slice(0, 400));
+        resolve({ error: err.trim().split("\n").pop() || "értelmezhetetlen kimenet (lásd konzol)" });
+      }
+    });
+    child.stdin.write(JSON.stringify(req), "utf-8");
+    child.stdin.end();
+  });
+}
+
 /** Teljes jegyzet bekezdésenként (--split) — az élő aláhúzás használja. */
 export async function runStyleCheckDoc(
   host: StyleCheckHost,

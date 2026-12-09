@@ -143,6 +143,63 @@ export function replacementChanges(doc: Text, from: number, to: number, rep: str
   return changes;
 }
 
+type Suggester = (req: object) => Promise<{ variants?: { label: string; text: string }[]; error?: string }>;
+let suggester: Suggester | null = null;
+/** A plugin adja meg (a Python-szkript hívása); nélküle nincs LLM-menüpont. */
+export function setSuggester(fn: Suggester): void {
+  suggester = fn;
+}
+
+const SENT_RE = /(?<=[.!?])[)"”’]*\s+(?=["“(\[A-Z0-9])/g;
+
+/** A pozíciót tartalmazó mondat és szomszédai (a motor mondathatár-szabályával). */
+export function sentenceAt(raw: string, pos: number) {
+  const b = blocks(raw).find((x) => pos >= x.start && pos <= x.start + x.text.length);
+  if (!b) return null;
+  const spans: [number, number][] = [];
+  let last = 0;
+  for (const m of b.text.matchAll(SENT_RE)) {
+    const end = (m.index ?? 0) + (m[0].match(/^[)"”’]*/)?.[0].length ?? 0);
+    spans.push([last, end]);
+    last = (m.index ?? 0) + m[0].length;
+  }
+  spans.push([last, b.text.trimEnd().length]);
+  const k = spans.findIndex(([f, t]) => pos - b.start >= f && pos - b.start <= t);
+  if (k < 0) return null;
+  const at = (j: number) => (spans[j] ? b.text.slice(spans[j][0], spans[j][1]) : "");
+  return { from: b.start + spans[k][0], to: b.start + spans[k][1], text: at(k), prev: at(k - 1), next: at(k + 1) };
+}
+
+async function llmMenu(view: EditorView, pos: number, hits: { m: Mark }[], at: { x: number; y: number }): Promise<void> {
+  if (!suggester) return;
+  const s = sentenceAt(view.state.doc.toString(), pos);
+  if (!s) return;
+  const reasons = [...new Set(hits.flatMap((h) => h.m.msg.split("\n")))];
+  const seq = reasons.join(" ").match(/bekezdés: (S[0-9S-]+)/)?.[1] ?? "";
+  const wait = new Notice("Javaslatok kérése…", 0);
+  const res = await suggester({ sentence: s.text, prev: s.prev, next: s.next, reasons, seq });
+  wait.hide();
+  if (res.error || !res.variants?.length) {
+    new Notice(res.error ? `LLM-javaslat: ${res.error}` : "Az LLM nem adott használható változatot.");
+    return;
+  }
+  const menu = new Menu();
+  for (const v of res.variants) {
+    menu.addItem((i) =>
+      i.setTitle(`${v.label ? v.label + ": " : ""}${short(v.text)}`).setIcon("sparkles").onClick(() => {
+        if (view.state.doc.sliceString(s.from, s.to) !== s.text) {
+          new Notice("A mondat közben változott — kérj új javaslatot.");
+          return;
+        }
+        view.dispatch({ changes: { from: s.from, to: s.to, insert: v.text } });
+      }),
+    );
+  }
+  menu.addSeparator();
+  for (const line of reasons) menu.addItem((i) => i.setTitle(line).setDisabled(true));
+  menu.showAtPosition(at);
+}
+
 const short = (t: string) => (t.length > 110 ? `${t.slice(0, 107)}…` : t);
 
 function addMarkItems(menu: Menu, view: EditorView, from: number, to: number, m: Mark): void {
@@ -188,11 +245,22 @@ const clickMenu = EditorView.domEventHandlers({
       hits.push({ from, to, m: v.spec.mark as Mark });
     });
     if (!hits.length) return false;
+    const at = { x: e.clientX, y: e.clientY };
+    if (suggester && hits.every((h) => !h.m.replace.length)) {
+      void llmMenu(view, pos, hits, at); // nincs szabályalapú csere: rögtön az LLM-javaslatok
+      return false;
+    }
     const menu = new Menu();
     hits.forEach(({ from, to, m }, h) => {
       if (h) menu.addSeparator();
       addMarkItems(menu, view, from, to, m);
     });
+    if (suggester) {
+      menu.addSeparator();
+      menu.addItem((i) =>
+        i.setTitle("✨ További javaslatok (LLM)").setIcon("sparkles").onClick(() => void llmMenu(view, pos, hits, at)),
+      );
+    }
     menu.showAtMouseEvent(e);
     return false; // a kurzor elhelyezése megmarad
   },
