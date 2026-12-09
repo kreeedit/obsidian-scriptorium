@@ -12,7 +12,23 @@ import { getModelSafe } from "./organizerView";
 export interface StyleCheckHost {
   pythonPath: string;
   scriptPath: string;
+  /** Az LLM-javaslatok provider-beállítása (suggest_llm.py "llm" mezője). */
+  llm?: LlmConfig;
 }
+
+/** LLM-provider beállítás — a suggest_llm.py providerei. A "default" a
+ *  stílus-szkript saját, szerveroldali alapmotorját jelenti (a plugin ilyenkor
+ *  nem küld provider-mezőt). */
+export interface LlmConfig {
+  provider: "default" | "deepinfra" | "openai" | "gemini" | "claude" | "local";
+  model: string;
+  apiKey: string;
+  baseUrl: string;
+}
+
+export const LLM_PROVIDERS: LlmConfig["provider"][] = [
+  "default", "deepinfra", "openai", "gemini", "claude", "local",
+];
 
 export interface Finding {
   rule: string;
@@ -132,7 +148,21 @@ export function runSuggest(
         resolve({ error: err.trim().split("\n").pop() || "értelmezhetetlen kimenet (lásd konzol)" });
       }
     });
-    child.stdin.write(JSON.stringify(req), "utf-8");
+    // A provider-beállítás a kérés "llm" mezőjeként utazik (suggest_llm.py).
+    // "default" esetén nem küldünk provider-mezőt: a szkript a saját
+    // alapmotorját használja.
+    const llm = host.llm
+      ? {
+          provider:
+            host.llm.provider && host.llm.provider !== "default"
+              ? host.llm.provider
+              : undefined,
+          model: host.llm.model || undefined,
+          api_key: host.llm.apiKey || undefined,
+          base_url: host.llm.baseUrl || undefined,
+        }
+      : undefined;
+    child.stdin.write(JSON.stringify(llm ? { ...req, llm } : req), "utf-8");
     child.stdin.end();
   });
 }

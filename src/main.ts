@@ -29,7 +29,8 @@ import {
   CitationsModule,
   CitationsSettings,
 } from "./citations/module";
-import { checkStyle, runStyleCheckDoc, runStyleCheckRaw, runSuggest } from "./styleCheck";
+import { checkStyle, LLM_PROVIDERS, runStyleCheckDoc, runStyleCheckRaw, runSuggest } from "./styleCheck";
+import type { LlmConfig } from "./styleCheck";
 import { blocks, clearMarks, marksFor, setMarks, setSuggester, skipBlock, styleMarksExtension } from "./styleMarks";
 
 /**
@@ -241,7 +242,16 @@ export default class ScriptoriumPlugin extends Plugin {
   }
 
   private get styleHost() {
-    return { pythonPath: this.settings.pythonPath, scriptPath: this.settings.styleCheckPath };
+    return {
+      pythonPath: this.settings.pythonPath,
+      scriptPath: this.settings.styleCheckPath,
+      llm: {
+        provider: this.settings.llmProvider ?? "default",
+        model: this.settings.llmModel ?? "",
+        apiKey: this.settings.llmApiKey ?? "",
+        baseUrl: this.settings.llmBaseUrl ?? "",
+      },
+    };
   }
 
   async toggleStyleMarks(): Promise<void> {
@@ -434,6 +444,10 @@ export default class ScriptoriumPlugin extends Plugin {
     const data = (await this.loadData()) as Record<string, unknown> | null;
     // A szkriptek a ~/github/vault-tools repóban élnek; a $HOME gépenként más (laptop: /home/kredit, workstation: /home/tamask).
     this.settings = Object.assign({}, defaultSettings(join(homedir(), "github", "vault-tools")), data);
+    // régi/ismeretlen provider-érték a data.json-ban → semleges alapértelmezés
+    if (!LLM_PROVIDERS.includes(this.settings.llmProvider)) {
+      this.settings.llmProvider = "default";
+    }
     // korábbi beállítás-kulcs átvétele (régi mezőnév-változat)
     if (data && !data["styleCheckPath"]) {
       const legacyKey = Object.keys(data).find(
@@ -458,6 +472,10 @@ interface ScriptoriumSettings extends CitationsSettings {
   histDepth: number;
   styleCheckPath: string;
   styleMarks: boolean;
+  llmProvider: LlmConfig["provider"];
+  llmModel: string;
+  llmApiKey: string;
+  llmBaseUrl: string;
 }
 
 const defaultSettings = (tools: string): ScriptoriumSettings => ({
@@ -467,6 +485,10 @@ const defaultSettings = (tools: string): ScriptoriumSettings => ({
   histDepth: 5,
   styleCheckPath: `${tools}/style_check.py`,
   styleMarks: false,
+  llmProvider: "default",
+  llmModel: "",
+  llmApiKey: "",
+  llmBaseUrl: "",
   ...CITATIONS_DEFAULTS,
   citationExportPath: "references.bib",
 });
@@ -518,6 +540,90 @@ class ScriptoriumSettingTab extends PluginSettingTab {
           this.plugin.settings.styleCheckPath = v.trim();
           await this.plugin.saveSettings();
         }),
+      );
+
+    // ── LLM-javaslatok (stílus-aláhúzás) ──
+    containerEl.createEl("h3", { text: "LLM-javaslatok (stílus-aláhúzás)" });
+
+    new Setting(containerEl)
+      .setName("Provider")
+      .setDesc(
+        "A mondat-átírási javaslatok modellszolgáltatója. Az Alapértelmezett a " +
+          "stílus-szkript saját motorját használja (konfiguráció a szkript " +
+          "oldalán); a Lokális alapból Ollama a http://localhost:11434/v1 címen.",
+      )
+      .addDropdown((d) =>
+        d
+          .addOptions({
+            default: "Alapértelmezett (a szkript saját motorja)",
+            deepinfra: "DeepInfra",
+            claude: "Claude (Anthropic)",
+            openai: "OpenAI",
+            gemini: "Gemini (Google)",
+            local: "Lokális (Ollama / OpenAI-kompatibilis)",
+          })
+          .setValue(this.plugin.settings.llmProvider ?? "default")
+          .onChange(async (v) => {
+            this.plugin.settings.llmProvider = v as LlmConfig["provider"];
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Modell")
+      .setDesc(
+        "Üresen a provider alapértelmezése (Alapértelmezett: a szkript saját " +
+          "alapmodellje; DeepInfra: deepseek-ai/DeepSeek-V4.1-Flash-1017; Claude " +
+          "előfizetéssel: a Claude Code alapmodellje — alias is jó: " +
+          "sonnet/opus/haiku; Claude API-kulccsal: claude-opus-5). " +
+          "OpenAI/Gemini/Lokális providernél kötelező megadni.",
+      )
+      .addText((t) =>
+        t
+          .setPlaceholder("pl. claude-opus-5")
+          .setValue(this.plugin.settings.llmModel ?? "")
+          .onChange(async (v) => {
+            this.plugin.settings.llmModel = v.trim();
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("API-kulcs")
+      .setDesc(
+        "Üresen hagyható: ilyenkor a környezeti változó (OPENAI_API_KEY / " +
+          "DEEPINFRA_API_KEY / GEMINI_API_KEY / ANTHROPIC_API_KEY), majd a " +
+          "~/.config/zettel-lit.env azonos nevű bejegyzése érvényesül. A " +
+          "DeepInfra-kulcs már be van jegyezve a zettel-lit.env-be. Claude-nál " +
+          "kulcs nélkül a Claude " +
+          "Code bejelentkezése (Pro/Max ELŐFIZETÉS) viszi a hívást — ugyanaz az " +
+          "auth, mint a terminálbeli Claude Code-ban, nem az API. Figyelem: az " +
+          "ide beírt kulcs a vault data.json-jába kerül, amit az Insync " +
+          "szinkronizál — biztonságosabb üresen hagyni (előfizetés) vagy a " +
+          "zettel-lit.env.",
+      )
+      .addText((t) => {
+        t.inputEl.type = "password";
+        t.setValue(this.plugin.settings.llmApiKey ?? "").onChange(async (v) => {
+          this.plugin.settings.llmApiKey = v.trim();
+          await this.plugin.saveSettings();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName("Végpont (base URL)")
+      .setDesc(
+        "Üresen a provider alapértelmezése. Lokális providernél pl. " +
+          "http://localhost:11434/v1 (Ollama) vagy a saját vLLM/llama.cpp végpont.",
+      )
+      .addText((t) =>
+        t
+          .setPlaceholder("http://localhost:11434/v1")
+          .setValue(this.plugin.settings.llmBaseUrl ?? "")
+          .onChange(async (v) => {
+            this.plugin.settings.llmBaseUrl = v.trim();
+            await this.plugin.saveSettings();
+          }),
       );
 
     new Setting(containerEl)
