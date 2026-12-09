@@ -1,4 +1,5 @@
-import { Editor, Notice, Plugin, PluginSettingTab, Setting, TFile } from "obsidian";
+import { Editor, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFile } from "obsidian";
+import type { EditorView } from "@codemirror/view";
 import { spawn } from "child_process";
 import { homedir } from "os";
 import { dirname, join } from "path";
@@ -28,7 +29,8 @@ import {
   CitationsModule,
   CitationsSettings,
 } from "./citations/module";
-import { checkStyle, runStyleCheckRaw } from "./styleCheck";
+import { checkStyle, runStyleCheckDoc, runStyleCheckRaw } from "./styleCheck";
+import { blocks, clearMarks, marksFor, setMarks, skipBlock, styleMarksExtension } from "./styleMarks";
 
 /**
  * Scriptorium — akadémiai íróműhely.
@@ -46,6 +48,7 @@ export default class ScriptoriumPlugin extends Plugin {
   citations!: CitationsModule;
   focusMode: FocusMode = "off";
   private snapTimers = new Map<string, number>();
+  private marksTimer: number | null = null;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -188,6 +191,27 @@ export default class ScriptoriumPlugin extends Plugin {
         ),
     });
 
+    // ── Élő stílus-aláhúzás (kattintásra csere) ──
+    this.registerEditorExtension(styleMarksExtension());
+    this.addCommand({
+      id: "style-marks-toggle",
+      name: "Stílus-aláhúzás be/ki (pontozott jelölés, kattintásra csere)",
+      callback: () => void this.toggleStyleMarks(),
+    });
+    this.registerEvent(
+      this.app.workspace.on("editor-change", (editor) => {
+        if (this.settings.styleMarks) this.scheduleParaMarks(editor);
+      }),
+    );
+    this.registerEvent(
+      this.app.workspace.on("file-open", () => {
+        if (this.settings.styleMarks) window.setTimeout((): void => void this.markNote(), 300);
+      }),
+    );
+    this.app.workspace.onLayoutReady(() => {
+      if (this.settings.styleMarks) void this.markNote();
+    });
+
     // ── Író-fókusz mód ──
     this.registerEditorExtension(focusModeExtension());
     const focusCmd = (id: string, mode: FocusMode, name: string) =>
@@ -213,6 +237,61 @@ export default class ScriptoriumPlugin extends Plugin {
 
   onunload(): void {
     this.citations?.unload();
+  }
+
+  private get styleHost() {
+    return { pythonPath: this.settings.pythonPath, scriptPath: this.settings.styleCheckPath };
+  }
+
+  async toggleStyleMarks(): Promise<void> {
+    this.settings.styleMarks = !this.settings.styleMarks;
+    await this.saveSettings();
+    if (this.settings.styleMarks) {
+      await this.markNote();
+    } else {
+      this.app.workspace.iterateAllLeaves((leaf) => {
+        const cm = leaf.view instanceof MarkdownView ? ((leaf.view.editor as any).cm as EditorView) : null;
+        cm?.dispatch({ effects: clearMarks.of(null) });
+      });
+    }
+    new Notice(`Stílus-aláhúzás: ${this.settings.styleMarks ? "be" : "ki"}`, 1500);
+  }
+
+  /** A teljes aktív jegyzet aláhúzása (egy motorhívás, --split). */
+  async markNote(): Promise<void> {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    const cm = (view?.editor as any)?.cm as EditorView | undefined;
+    if (!cm) return;
+    const raw = cm.state.doc.toString();
+    const res = await runStyleCheckDoc(this.styleHost, raw);
+    if ("engineError" in res) {
+      new Notice(`Stílus-aláhúzás: a motor nem futott — ${res.engineError}`);
+      return;
+    }
+    if (cm.state.doc.toString() !== raw) return; // közben szerkesztett: a bekezdés-ellenőrzés pótolja
+    const marks = blocks(raw).flatMap((b, i) =>
+      skipBlock(b.text) || !res.paragraphs[i] ? [] : marksFor(b.text, b.start, res.paragraphs[i]),
+    );
+    cm.dispatch({ effects: [clearMarks.of(null), setMarks.of({ from: 0, to: 0, marks })] });
+  }
+
+  private scheduleParaMarks(editor: Editor): void {
+    if (this.marksTimer) window.clearTimeout(this.marksTimer);
+    this.marksTimer = window.setTimeout((): void => void this.markParagraph(editor), 1000);
+  }
+
+  /** Gépelés után csak a kurzor bekezdését ellenőrzi újra. */
+  private async markParagraph(editor: Editor): Promise<void> {
+    const cm = (editor as any).cm as EditorView | undefined;
+    if (!cm) return;
+    const raw = cm.state.doc.toString();
+    const off = cm.state.selection.main.head;
+    const b = blocks(raw).find((x) => off >= x.start && off <= x.start + x.text.length);
+    if (!b || skipBlock(b.text)) return;
+    const res = await runStyleCheckRaw(this.styleHost, b.text);
+    if ("engineError" in res || cm.state.doc.toString() !== raw) return;
+    const to = b.start + b.text.length;
+    cm.dispatch({ effects: setMarks.of({ from: b.start, to, marks: marksFor(b.text, b.start, res) }) });
   }
 
   setFocus(editor: Editor, mode: FocusMode): void {
@@ -377,6 +456,7 @@ interface ScriptoriumSettings extends CitationsSettings {
   cslDir: string;
   histDepth: number;
   styleCheckPath: string;
+  styleMarks: boolean;
 }
 
 const defaultSettings = (tools: string): ScriptoriumSettings => ({
@@ -385,6 +465,7 @@ const defaultSettings = (tools: string): ScriptoriumSettings => ({
   cslDir: `${tools}/publish/csl`,
   histDepth: 5,
   styleCheckPath: `${tools}/style_check.py`,
+  styleMarks: false,
   ...CITATIONS_DEFAULTS,
   citationExportPath: "references.bib",
 });

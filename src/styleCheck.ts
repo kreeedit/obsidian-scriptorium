@@ -20,6 +20,8 @@ export interface Finding {
   excerpt: string;
   msg: string;
   suggest?: string;
+  /** gépi csere-lista; "" = törlés */
+  replace?: string[];
 }
 
 export interface CheckProfile {
@@ -102,6 +104,20 @@ export async function runStyleCheckRaw(
   } catch (e) {
     console.error("[scriptorium] style_check parse:", e, res.out.slice(0, 400));
     return { engineError: "értelmezhetetlen kimenet (lásd konzol)" };
+  }
+}
+
+/** Teljes jegyzet bekezdésenként (--split) — az élő aláhúzás használja. */
+export async function runStyleCheckDoc(
+  host: StyleCheckHost,
+  text: string,
+): Promise<{ paragraphs: CheckResult[] } | { engineError: string }> {
+  const res = await runChecker(host, text, true);
+  try {
+    return JSON.parse(res.out) as { paragraphs: CheckResult[] };
+  } catch {
+    console.error("[scriptorium] style_check --split:", res.code, res.err.slice(0, 400));
+    return { engineError: `exit ${res.code}: ${res.err.slice(0, 200)}` };
   }
 }
 

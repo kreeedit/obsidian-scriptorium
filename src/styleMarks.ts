@@ -1,0 +1,162 @@
+import { StateEffect, StateField, Text } from "@codemirror/state";
+import { Decoration, DecorationSet, EditorView } from "@codemirror/view";
+import { Menu } from "obsidian";
+import type { CheckResult, Finding } from "./styleCheck";
+
+/**
+ * Élő stílus-aláhúzás: a Tier1 ellenőrző szóhoz köthető találatait pontozott
+ * vonallal húzza alá a szerkesztőben; kattintásra menü a csere-javaslatokkal
+ * (a motor `replace` listája), elfogadáskor a szó kicserélődik.
+ */
+
+export interface Mark {
+  from: number;
+  to: number;
+  kind: "hard" | "warn" | "info";
+  msg: string;
+  replace: string[];
+}
+
+// csak a szóhoz/kifejezéshez köthető szabályok (a bekezdés-szintűek a metrika-sávban maradnak)
+const MARK_RULES = new Set([
+  "hard-ban", "uk-spelling", "soft-ban", "hedge", "passive?",
+  "light-verb", "bare-demonstrative", "italics",
+]);
+const RANK = { hard: 0, warn: 1, info: 2 };
+
+/** Marks for [from,to] are replaced by `marks` (positions in the new document). */
+export const setMarks = StateEffect.define<{ from: number; to: number; marks: Mark[] }>();
+export const clearMarks = StateEffect.define<null>();
+
+export const marksField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    deco = deco.map(tr.changes);
+    for (const e of tr.effects) {
+      if (e.is(clearMarks)) deco = Decoration.none;
+      if (e.is(setMarks)) {
+        const { from, to, marks } = e.value;
+        deco = deco.update({
+          filter: (f, t) => t <= from || f >= to,
+          add: marks.map((m) =>
+            Decoration.mark({ class: `pp-sm pp-sm-${m.kind}`, attributes: { title: m.msg }, mark: m })
+              .range(m.from, m.to),
+          ),
+          sort: true,
+        });
+      }
+    }
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+/** A motor szó-szintű találatai → aláhúzások a bekezdés szövegében (offset: a bekezdés kezdete). */
+export function marksFor(text: string, offset: number, r: CheckResult): Mark[] {
+  const byRange = new Map<string, Mark>();
+  const used = new Set<string>();
+  const take = (f: Finding, kind: Mark["kind"]) => {
+    if (!MARK_RULES.has(f.rule) || !f.excerpt) return;
+    const ex = f.rule === "bare-demonstrative" ? f.excerpt.split(/\s/)[0] : f.excerpt;
+    // shortcut: azonos kivonat többször → a még nem jelölt első előfordulás; a mondatszámot nem követi
+    let i = text.indexOf(ex);
+    while (i >= 0 && used.has(`${f.rule}:${i}`)) i = text.indexOf(ex, i + 1);
+    if (i < 0) return; // pl. citáció-maszkot tartalmazó kivonat
+    used.add(`${f.rule}:${i}`);
+    const key = `${i}:${ex.length}`;
+    const old = byRange.get(key);
+    const replace = f.replace ?? [];
+    if (old) {
+      old.msg += `\n${f.msg}`;
+      old.replace = [...new Set([...old.replace, ...replace])];
+      if (RANK[kind] < RANK[old.kind]) old.kind = kind;
+    } else {
+      byRange.set(key, { from: offset + i, to: offset + i + ex.length, kind, msg: f.msg, replace });
+    }
+  };
+  r.hard_fails.forEach((f) => take(f, "hard"));
+  r.warnings.forEach((f) => take(f, "warn"));
+  (r.info ?? []).forEach((f) => take(f, "info"));
+  return [...byRange.values()];
+}
+
+/** A dokumentum bekezdései a motor --split módjával azonos határolással (címsor kihagyva). */
+export function blocks(raw: string): { start: number; text: string }[] {
+  const out: { start: number; text: string }[] = [];
+  const push = (start: number, text: string) => {
+    if (text.trim() && !text.trimStart().startsWith("#")) out.push({ start, text });
+  };
+  let last = 0;
+  for (const m of raw.matchAll(/\n\s*\n/g)) {
+    push(last, raw.slice(last, m.index));
+    last = (m.index ?? 0) + m[0].length;
+  }
+  push(last, raw.slice(last));
+  return out;
+}
+
+/** Nem prózai blokk (frontmatter, kódblokk): nem kap aláhúzást. */
+export const skipBlock = (text: string) => /^\s*(---|```|~~~)/.test(text);
+
+function atSentenceStart(doc: Text, pos: number): boolean {
+  const before = doc.sliceString(doc.lineAt(pos).from, pos);
+  return /^\s*$/.test(before) || /[.!?]["”’)]?\s+$/.test(before);
+}
+
+/** Csere: a nagy kezdőbetű megmarad; törlésnél egy szomszédos szóköz is megy, és a mondat új első szava nagybetűs lesz. */
+export function replacementChanges(doc: Text, from: number, to: number, rep: string) {
+  const orig = doc.sliceString(from, to);
+  const cap = /^[A-Z]/.test(orig);
+  if (rep !== "") {
+    return [{ from, to, insert: cap ? rep[0].toUpperCase() + rep.slice(1) : rep }];
+  }
+  let f = from, t = to;
+  if (doc.sliceString(t, t + 1) === " ") t++;
+  else if (doc.sliceString(f - 1, f) === " ") f--;
+  const changes = [{ from: f, to: t, insert: "" }];
+  const next = doc.sliceString(t, t + 1);
+  if (cap && /[a-z]/.test(next) && atSentenceStart(doc, from)) {
+    changes.push({ from: t, to: t + 1, insert: next.toUpperCase() });
+  }
+  return changes;
+}
+
+const clickMenu = EditorView.domEventHandlers({
+  click(e, view) {
+    if (!(e.target as HTMLElement).closest?.(".pp-sm")) return false;
+    const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+    if (pos == null) return false;
+    let hit: { from: number; to: number; m: Mark } | null = null;
+    view.state.field(marksField).between(pos, pos, (from, to, v) => {
+      hit = { from, to, m: v.spec.mark as Mark };
+      return false;
+    });
+    if (!hit) return false;
+    const { from, to, m } = hit as { from: number; to: number; m: Mark };
+    const menu = new Menu();
+    for (const rep of m.replace) {
+      menu.addItem((i) =>
+        i.setTitle(rep === "" ? "Törlés" : `→ ${rep}`).setIcon(rep === "" ? "eraser" : "replace").onClick(() => {
+          const changes = replacementChanges(view.state.doc, from, to, rep);
+          // a mark a csere után is a helyén maradna: az új szövegre is töröljük
+          view.dispatch({ changes, effects: rep ? setMarks.of({ from, to: from + rep.length, marks: [] }) : [] });
+        }),
+      );
+    }
+    if (m.replace.length) menu.addSeparator();
+    for (const line of m.msg.split("\n")) {
+      menu.addItem((i) => i.setTitle(line).setDisabled(true));
+    }
+    menu.addItem((i) =>
+      i.setTitle("Elvetés").setIcon("x").onClick(() => {
+        view.dispatch({ effects: setMarks.of({ from, to, marks: [] }) });
+      }),
+    );
+    menu.showAtMouseEvent(e);
+    return false; // a kurzor elhelyezése megmarad
+  },
+});
+
+export function styleMarksExtension() {
+  return [marksField, clickMenu];
+}

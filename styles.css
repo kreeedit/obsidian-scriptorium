@@ -109,3 +109,9 @@
 
 .pp-gm-toggle { cursor: pointer; user-select: none; }
 .pp-gm-toggle:hover { color: var(--text-accent); }
+
+/* Élő stílus-aláhúzás (styleMarks.ts): pontozott vonal, kattintásra csere-menü */
+.pp-sm { text-decoration-line: underline; text-decoration-style: dotted; text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
+.pp-sm-hard { text-decoration-color: var(--text-error); }
+.pp-sm-warn { text-decoration-color: var(--color-orange); }
+.pp-sm-info { text-decoration-color: var(--text-accent); }

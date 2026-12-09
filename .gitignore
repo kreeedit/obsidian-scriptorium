@@ -9,3 +9,5 @@ main.js
 
 # Local plugin data
 data.json
+
+test/.out.mjs

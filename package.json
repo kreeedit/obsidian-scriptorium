@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production",
-    "test": "echo \"(thin UI réteg — a logika a Python publish.py-ben van tesztelve: publish_test.py 23/23)\""
+    "test": "node test/run.mjs"
   },
   "keywords": [
     "obsidian",
