@@ -116,3 +116,10 @@
 .pp-sm-warn { text-decoration-color: var(--color-orange); }
 .pp-sm-info { text-decoration-color: var(--text-accent); }
 .pp-sm-flow { text-decoration-color: var(--color-purple); }
+
+/* Csere-előnézet a szövegben (diffPreview.ts): a törölt szavak .pp-del (fent), az újak zölden, a mondat végén sáv */
+.pp-ins { color: var(--color-green); background: rgba(var(--color-green-rgb), 0.12); border-radius: 3px; padding: 0 2px; margin: 0 1px; }
+.pp-prev-bar { display: inline-flex; gap: 4px; align-items: center; margin-left: 6px; padding: 1px 4px; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: var(--background-secondary); font-size: var(--font-ui-smaller); vertical-align: middle; }
+.pp-prev-bar button { padding: 0 6px; height: 1.6em; font-size: var(--font-ui-smaller); }
+.pp-prev-label { color: var(--text-muted); }
+.pp-prev-count { color: var(--text-muted); min-width: 2.5em; text-align: center; }

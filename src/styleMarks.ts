@@ -2,6 +2,7 @@ import { StateEffect, StateField, Text } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView } from "@codemirror/view";
 import { Menu, Notice } from "obsidian";
 import type { CheckResult, Finding } from "./styleCheck";
+import { diffPreviewExtension, openPreview, Variant } from "./diffPreview";
 
 /**
  * Élő stílus-aláhúzás: a Tier1 ellenőrző szóhoz köthető találatait pontozott
@@ -184,17 +185,10 @@ async function llmMenu(view: EditorView, pos: number, hits: { m: Mark }[], at: {
     return;
   }
   const menu = new Menu();
-  for (const v of res.variants) {
-    menu.addItem((i) =>
-      i.setTitle(`${v.label ? v.label + ": " : ""}${short(v.text)}`).setIcon("sparkles").onClick(() => {
-        if (view.state.doc.sliceString(s.from, s.to) !== s.text) {
-          new Notice("A mondat közben változott — kérj új javaslatot.");
-          return;
-        }
-        view.dispatch({ changes: { from: s.from, to: s.to, insert: v.text } });
-      }),
-    );
-  }
+  const all: Variant[] = res.variants.map((v) => ({ label: `✨ ${v.label}`.trim(), from: s.from, to: s.to, orig: s.text, text: v.text }));
+  all.forEach((v, k) => {
+    menu.addItem((i) => i.setTitle(`${v.label}: ${short(v.text)}`).setIcon("sparkles").onClick(() => openPreview(view, all, k)));
+  });
   menu.addSeparator();
   for (const line of reasons) menu.addItem((i) => i.setTitle(line).setDisabled(true));
   menu.showAtPosition(at);
@@ -202,26 +196,34 @@ async function llmMenu(view: EditorView, pos: number, hits: { m: Mark }[], at: {
 
 const short = (t: string) => (t.length > 110 ? `${t.slice(0, 107)}…` : t);
 
-function addMarkItems(menu: Menu, view: EditorView, from: number, to: number, m: Mark): void {
+/** Szabályalapú csere → teljes mondatos változat (a diff a mondat környezetében látszik). */
+function ruleVariant(view: EditorView, pos: number, r: Replacement, shift: number): Variant | null {
+  const doc = view.state.doc;
+  const rf = r.from + shift, rt = r.to + shift;
+  if (doc.sliceString(rf, rt) !== r.orig) return null; // a szöveg a jelölés óta változott
+  const changes = replacementChanges(doc, rf, rt, r.text);
+  const sent = sentenceAt(doc.toString(), pos);
+  const from = Math.min(sent?.from ?? rf, ...changes.map((c) => c.from));
+  const to = Math.max(sent?.to ?? rt, ...changes.map((c) => c.to));
+  let text = doc.sliceString(from, to);
+  for (const c of [...changes].sort((x, y) => y.from - x.from)) {
+    text = text.slice(0, c.from - from) + c.insert + text.slice(c.to - from);
+  }
+  const label = r.text === "" ? "Törlés" : r.label ?? `→ ${r.text}`;
+  return { label, from, to, orig: doc.sliceString(from, to), text };
+}
+
+function addMarkItems(
+  menu: Menu, view: EditorView, pos: number, from: number, to: number, m: Mark, all: Variant[],
+): void {
   const shift = from - m.from; // a dokumentum a jelölés óta eltolódhatott (a mark map-elődik, a spec nem)
   for (const r of m.replace) {
-    const rep = r.text;
-    const title = rep === "" ? "Törlés" : r.label ? `${r.label}: ${short(rep)}` : `→ ${short(rep)}`;
+    const v = ruleVariant(view, pos, r, shift);
+    if (!v) continue;
+    const k = all.push(v) - 1;
+    const title = r.text === "" ? "Törlés" : r.label ? `${r.label}: ${short(r.text)}` : `→ ${short(r.text)}`;
     menu.addItem((i) =>
-      i.setTitle(title).setIcon(rep === "" ? "eraser" : "replace").onClick(() => {
-        const rf = r.from + shift, rt = r.to + shift;
-        if (view.state.doc.sliceString(rf, rt) !== r.orig) {
-          // a mondat a jelölés óta változott: a régi szövegű csere felülírná a módosítást
-          new Notice("A szöveg a jelölés óta változott — várj egy pillanatot az újraellenőrzésre.");
-          return;
-        }
-        const changes = replacementChanges(view.state.doc, rf, rt, rep);
-        const ph = rep.indexOf("[agent]"); // helyőrző: kijelöljük, hogy a szerző rögtön átírja
-        const selection = ph >= 0 ? { anchor: rf + ph, head: rf + ph + 7 } : undefined;
-        // a mark a csere után is a helyén maradna: az új szövegre is töröljük
-        view.dispatch({ changes, selection, effects: rep ? setMarks.of({ from: rf, to: rf + rep.length, marks: [] }) : [] });
-        if (selection) view.focus();
-      }),
+      i.setTitle(title).setIcon(r.text === "" ? "eraser" : "replace").onClick(() => openPreview(view, all, k)),
     );
   }
   if (m.replace.length) menu.addSeparator();
@@ -251,9 +253,10 @@ const clickMenu = EditorView.domEventHandlers({
       return false;
     }
     const menu = new Menu();
+    const all: Variant[] = []; // a menü összes változata: az előnézetben lapozható
     hits.forEach(({ from, to, m }, h) => {
       if (h) menu.addSeparator();
-      addMarkItems(menu, view, from, to, m);
+      addMarkItems(menu, view, pos, from, to, m, all);
     });
     if (suggester) {
       menu.addSeparator();
@@ -267,5 +270,5 @@ const clickMenu = EditorView.domEventHandlers({
 });
 
 export function styleMarksExtension() {
-  return [marksField, clickMenu];
+  return [marksField, clickMenu, diffPreviewExtension()];
 }

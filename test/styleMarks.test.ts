@@ -2,6 +2,7 @@
 import { spawnSync } from "child_process";
 import { homedir } from "os";
 import { Text } from "@codemirror/state";
+import { buildDecorations } from "../src/diffPreview";
 import { blocks, marksFor, replacementChanges, sentenceAt, skipBlock } from "../src/styleMarks";
 
 let failed = 0;
@@ -32,6 +33,19 @@ ok(flow?.replace[0]?.label === "S5 összevonás (;)" && flow.replace[0].orig ===
 const sa = sentenceAt("Intro.\n\nThe registers survive (Kehr 1901). They were copied in Rome. Then lost.", 45);
 ok(sa?.text === "They were copied in Rome." && sa.prev === "The registers survive (Kehr 1901)." && sa.next === "Then lost.",
    `sentenceAt: mondat + szomszédok (${sa?.text})`);
+
+{
+  const orig = "The registers were copied by the scribes in 1200.";
+  const deco = buildDecorations({ idx: 0, variants: [{ label: "x", from: 10, to: 10 + orig.length, orig, text: "The scribes copied the registers in 1200." }] });
+  const dels: string[] = [], ins: string[] = [];
+  deco.between(0, 1000, (f, t, d) => {
+    if (f < t) dels.push(orig.slice(f - 10, t - 10));
+    else if ((d.spec.widget as any)?.text) ins.push((d.spec.widget as any).text);
+  });
+  ok(dels.join("|") === "registers were|by|scribes", `diff: törölt részek (${dels.join(" | ")})`);
+  ok(ins.join("|") === "scribes|registers", `diff: beszúrt részek (${ins.join(" | ")})`);
+  ok(dels.every((d) => !d.includes("1200")), "diff: a változatlan rész (in 1200) érintetlen");
+}
 
 const t = Text.of(["Moreover, the corpus is very large."]);
 const apply = (from: number, to: number, rep: string) => {
