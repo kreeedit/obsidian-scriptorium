@@ -115,3 +115,4 @@
 .pp-sm-hard { text-decoration-color: var(--text-error); }
 .pp-sm-warn { text-decoration-color: var(--color-orange); }
 .pp-sm-info { text-decoration-color: var(--text-accent); }
+.pp-sm-flow { text-decoration-color: var(--color-purple); }

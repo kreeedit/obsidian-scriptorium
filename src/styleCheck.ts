@@ -24,6 +24,8 @@ export interface Finding {
   replace?: string[];
   /** a csere által felváltott szövegrész, ha nem azonos az excerpttel (pl. az egész mondat) */
   target?: string;
+  /** a csere-javaslatok címkéi (ritmus-variációk: „S5 összevonás (;)”) */
+  labels?: string[];
 }
 
 export interface CheckProfile {
