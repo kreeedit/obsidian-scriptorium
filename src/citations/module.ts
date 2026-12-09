@@ -262,6 +262,18 @@ export class CitationsModule {
     );
   }
 
+  /** Markdown-citáció egy fájlnévhez, HA az a bibliográfia egy citekey-e
+   *  (a literature-jegyzet konvenció: fájlnév = citekey); különben null. */
+  markdownCitationForBasename(basename: string): string | null {
+    if (!this.library || !(basename in this.library.entries)) return null;
+    try {
+      return this.getMarkdownCitationForCitekey(basename);
+    } catch (e) {
+      console.error("[scriptorium] citáció-feloldás:", e);
+      return null;
+    }
+  }
+
   // ── Műveletek (a modálok hívják) ────────────────────────────────────────
 
   async getOrCreateLiteratureNoteFile(citekey: string): Promise<TFile> {
@@ -321,8 +333,11 @@ export class CitationsModule {
     citekey: string,
     editor: Editor,
   ): Promise<void> {
+    // A beszúrt tartalom végére automatikusan odakerül a Markdown-citáció is.
+    const content = this.getInitialContentForCitekey(citekey);
+    const citation = this.getMarkdownCitationForCitekey(citekey);
     editor.replaceRange(
-      this.getInitialContentForCitekey(citekey),
+      `${content.trimEnd()} ${citation}\n`,
       editor.getCursor(),
     );
   }

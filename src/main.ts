@@ -93,7 +93,7 @@ export default class ScriptoriumPlugin extends Plugin {
           item
             .setTitle("Jegyzet-tartalom beszúrása…")
             .setIcon("file-input")
-            .onClick(() => openInsertNoteContentModal(this.app, editor as Editor));
+            .onClick(() => openInsertNoteContentModal(this.app, editor as Editor, (f) => this.citations.markdownCitationForBasename(f.basename)));
         });
       }),
     );
@@ -124,7 +124,7 @@ export default class ScriptoriumPlugin extends Plugin {
     this.addCommand({
       id: "insert-note-content",
       name: "Jegyzet-tartalom beszúrása a kurzorhoz…",
-      editorCallback: (editor) => openInsertNoteContentModal(this.app, editor),
+      editorCallback: (editor) => openInsertNoteContentModal(this.app, editor, (f) => this.citations.markdownCitationForBasename(f.basename)),
     });
 
     // bekezdésrendező

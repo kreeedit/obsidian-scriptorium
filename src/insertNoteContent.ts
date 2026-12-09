@@ -23,16 +23,26 @@ import {
  * elválasztók (---, ***, ___).
  */
 
-export function openInsertNoteContentModal(app: App, editor: Editor): void {
-  new NoteSelectModal(app, editor).open();
+/** A beszúrt tartalom végére fűzendő Markdown-citáció a forrásfájlhoz
+ *  (null = a fájl nem bibliográfiai tétel, nincs citáció). */
+export type CitationResolver = (file: TFile) => string | null;
+
+export function openInsertNoteContentModal(
+  app: App,
+  editor: Editor,
+  citationFor?: CitationResolver,
+): void {
+  new NoteSelectModal(app, editor, citationFor).open();
 }
 
 class NoteSelectModal extends FuzzySuggestModal<TFile> {
   private editor: Editor;
+  private citationFor?: CitationResolver;
 
-  constructor(app: App, editor: Editor) {
+  constructor(app: App, editor: Editor, citationFor?: CitationResolver) {
     super(app);
     this.editor = editor;
+    this.citationFor = citationFor;
     this.setPlaceholder("Jegyzet kiválasztása (tartalom-beszúrás)…");
     this.setInstructions([
       { command: "↑↓", purpose: "navigálás" },
@@ -54,7 +64,7 @@ class NoteSelectModal extends FuzzySuggestModal<TFile> {
   }
 
   onChooseItem(file: TFile): void {
-    new ContentPickerModal(this.app, this.editor, file).open();
+    new ContentPickerModal(this.app, this.editor, file, this.citationFor).open();
   }
 }
 
@@ -75,7 +85,12 @@ class ContentPickerModal extends Modal {
   private focusIdx = 0;
   private statusEl!: HTMLElement;
 
-  constructor(app: App, editor: Editor, file: TFile) {
+  constructor(
+    app: App,
+    editor: Editor,
+    file: TFile,
+    private citationFor?: CitationResolver,
+  ) {
     super(app);
     this.editor = editor;
     this.file = file;
@@ -268,8 +283,11 @@ class ContentPickerModal extends Modal {
       new Notice("Nincs beszúrható szöveg.");
       return;
     }
+    // Ha a forrásjegyzet bibliográfiai tétel (fájlneve citekey), a beszúrás
+    // végére automatikusan odakerül a Markdown-citáció is.
+    const citation = this.citationFor?.(this.file) ?? null;
     this.close();
-    this.editor.replaceSelection(text + "\n");
+    this.editor.replaceSelection(citation ? `${text} ${citation}\n` : text + "\n");
     this.editor.focus();
   }
 
