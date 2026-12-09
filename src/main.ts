@@ -29,7 +29,7 @@ import {
   CitationsModule,
   CitationsSettings,
 } from "./citations/module";
-import { checkStyle, LLM_PROVIDERS, runStyleCheckDoc, runStyleCheckRaw, runSuggest } from "./styleCheck";
+import { checkStyle, LLM_PROVIDERS, paragraphRangeAtCursor, runStyleCheckDoc, runStyleCheckRaw, runSuggest, runTranslate } from "./styleCheck";
 import type { LlmConfig } from "./styleCheck";
 import { blocks, clearMarks, marksFor, setMarks, setSuggester, skipBlock, styleMarksExtension } from "./styleMarks";
 
@@ -95,6 +95,12 @@ export default class ScriptoriumPlugin extends Plugin {
             .setIcon("file-input")
             .onClick(() => openInsertNoteContentModal(this.app, editor as Editor, (f) => this.citations.markdownCitationForBasename(f.basename)));
         });
+        menu.addItem((item: any) => {
+          item
+            .setTitle("Fordítás angolra (kijelölés/bekezdés)")
+            .setIcon("languages")
+            .onClick((): void => void this.translateSelectionOrParagraph(editor as Editor));
+        });
       }),
     );
 
@@ -125,6 +131,12 @@ export default class ScriptoriumPlugin extends Plugin {
       id: "insert-note-content",
       name: "Jegyzet-tartalom beszúrása a kurzorhoz…",
       editorCallback: (editor) => openInsertNoteContentModal(this.app, editor, (f) => this.citations.markdownCitationForBasename(f.basename)),
+    });
+
+    this.addCommand({
+      id: "translate-to-english",
+      name: "Fordítás angolra: kijelölés vagy aktuális bekezdés",
+      editorCallback: (editor) => void this.translateSelectionOrParagraph(editor),
     });
 
     // bekezdésrendező
@@ -239,6 +251,46 @@ export default class ScriptoriumPlugin extends Plugin {
 
   onunload(): void {
     this.citations?.unload();
+  }
+
+  /** A kijelölés (vagy a kurzor alatti bekezdés) fordítása akadémiai angolra a
+   *  beállított LLM-providerrel; az eredmény helyben cseréli a szöveget. */
+  async translateSelectionOrParagraph(editor: Editor): Promise<void> {
+    const file = this.app.workspace.getActiveFile();
+    if (!file) return;
+    let from: number;
+    let to: number;
+    let text: string;
+    const sel = editor.getSelection();
+    if (sel && sel.trim()) {
+      from = editor.posToOffset(editor.getCursor("from"));
+      to = editor.posToOffset(editor.getCursor("to"));
+      text = sel;
+    } else {
+      const r = paragraphRangeAtCursor(this.app, file, editor);
+      if (!r) {
+        new Notice("Nincs fordítható bekezdés a kurzornál.");
+        return;
+      }
+      ({ from, to, text } = r);
+    }
+    const notice = new Notice("Fordítás angolra…", 0);
+    try {
+      const res = await runTranslate(this.styleHost, text);
+      if (res.error || !res.text) {
+        new Notice(`Fordítási hiba: ${res.error ?? "üres válasz"}`, 8000);
+        return;
+      }
+      // Őr: ha a szöveg időközben megváltozott, nem írunk vakon vissza.
+      const raw = editor.getValue();
+      if (raw.slice(from, to) !== text) {
+        new Notice("A szöveg időközben megváltozott — a fordítás nem lett beírva.", 8000);
+        return;
+      }
+      editor.replaceRange(res.text, editor.offsetToPos(from), editor.offsetToPos(to));
+    } finally {
+      notice.hide();
+    }
   }
 
   private get styleHost() {

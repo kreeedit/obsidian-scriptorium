@@ -81,28 +81,39 @@ function runChecker(
   });
 }
 
+/** A kurzor alatti bekezdés tartománya (offsetek + szöveg) — az organizer
+ *  blokkmodelljéből; tartalékként üres soros határolással. */
+export function paragraphRangeAtCursor(
+  app: App,
+  file: TFile,
+  editor: Editor,
+): { from: number; to: number; text: string } | null {
+  const model = getModelSafe(app, file, editor);
+  const raw = editor.getValue();
+  const off = editor.posToOffset(editor.getCursor());
+  if (model) {
+    for (const u of model.units) {
+      if (u.type === "paragraph" && off >= u.start && off <= u.end && u.end <= raw.length) {
+        return { from: u.start, to: u.end, text: raw.slice(u.start, u.end) };
+      }
+    }
+  }
+  // tartalék: üres soros határolás
+  const before = raw.lastIndexOf("\n\n", off);
+  const after = raw.indexOf("\n\n", off);
+  const from = before < 0 ? 0 : before + 2;
+  const to = after < 0 ? raw.length : after;
+  const text = raw.slice(from, to);
+  return text.trim() ? { from, to, text } : null;
+}
+
 /** A kurzor alatti bekezdés szövege (az organizer blokkmodelljéből). */
 function paragraphAtCursor(
   app: App,
   file: TFile,
   editor: Editor,
 ): string | null {
-  const model = getModelSafe(app, file, editor);
-  const raw = editor.getValue();
-  if (model) {
-    const off = editor.posToOffset(editor.getCursor());
-    for (const u of model.units) {
-      if (u.type === "paragraph" && off >= u.start && off <= u.end && u.end <= raw.length) {
-        return raw.slice(u.start, u.end);
-      }
-    }
-  }
-  // tartalék: üres soros határolás
-  const off = editor.posToOffset(editor.getCursor());
-  const before = raw.lastIndexOf("\n\n", off);
-  const after = raw.indexOf("\n\n", off);
-  const seg = raw.slice(before < 0 ? 0 : before + 2, after < 0 ? raw.length : after).trim();
-  return seg || null;
+  return paragraphRangeAtCursor(app, file, editor)?.text.trim() || null;
 }
 
 /** Nyers ellenőrzés egyetlen bekezdésre — az élő metrika-sáv használja. */
@@ -163,6 +174,45 @@ export function runSuggest(
         }
       : undefined;
     child.stdin.write(JSON.stringify(llm ? { ...req, llm } : req), "utf-8");
+    child.stdin.end();
+  });
+}
+
+/** Bekezdés/kijelölés fordítása akadémiai angolra a beállított LLM-providerrel
+ *  (vault-tools/style/translate_llm.py). A Markdown, a wikilinkek és a
+ *  citációk megőrzése a prompt dolga; itt csak a transzport él. */
+export function runTranslate(
+  host: StyleCheckHost,
+  text: string,
+): Promise<{ text?: string; error?: string }> {
+  return new Promise((resolve) => {
+    const script = `${host.scriptPath.replace(/[^/\\]+$/, "")}style/translate_llm.py`;
+    const child = spawn(host.pythonPath || "python3", [script]);
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+    child.stderr.on("data", (d: Buffer) => (err += d.toString()));
+    child.on("error", (e: Error) => resolve({ error: String(e) }));
+    child.on("close", () => {
+      try {
+        resolve(JSON.parse(out));
+      } catch {
+        console.error("[scriptorium] translate_llm:", out.slice(0, 300), err.slice(0, 400));
+        resolve({ error: err.trim().split("\n").pop() || "értelmezhetetlen kimenet (lásd konzol)" });
+      }
+    });
+    const llm = host.llm
+      ? {
+          provider:
+            host.llm.provider && host.llm.provider !== "default"
+              ? host.llm.provider
+              : undefined,
+          model: host.llm.model || undefined,
+          api_key: host.llm.apiKey || undefined,
+          base_url: host.llm.baseUrl || undefined,
+        }
+      : undefined;
+    child.stdin.write(JSON.stringify(llm ? { text, llm } : { text }), "utf-8");
     child.stdin.end();
   });
 }
