@@ -23,7 +23,8 @@ import {
 
 type GmKey =
   | "sentences" | "words" | "s1" | "rhythm" | "fronted"
-  | "runon" | "banlist" | "trailing" | "us" | "arch";
+  | "runon" | "banlist" | "trailing" | "us" | "arch"
+  | "aux" | "passive" | "weak";
 
 const GM_I18N: Record<"hu" | "en", {
   title: string;
@@ -47,6 +48,9 @@ const GM_I18N: Record<"hu" | "en", {
       trailing: "Kötőszó-vég / dash",
       us: "US-helyesírás",
       arch: "Azonos S-szomszéd",
+      aux: "Segédige/100 szó",
+      passive: "Passzív?",
+      weak: "Gyenge ige / hedge",
     },
     tips: {
       sentences: "Mondatok száma a bekezdésben. Cél: 4–7 — egy gondolat, teljes ív.",
@@ -59,6 +63,9 @@ const GM_I18N: Record<"hu" | "en", {
       trailing: "Mondatvégi however/though/therefore (citáció előtt is) és em/en-dash tagolásra.",
       us: "Brit helyesírás (-ise, -our, -re, labelled…) és idéző jelen kívüli írásjel.",
       arch: "Két szomszédos, azonos S-típusú (S2/S3/S5/S6) mondat — szerkezeti ismétlődés.",
+      aux: "be/have/can/could/would/should/may/might 100 szóra (skill 3.1). Cél: ≤8.",
+      passive: "Lehetséges passzív szerkezetek (regex — a melléknévi használat is találat). Cél: ≤1.",
+      weak: "Gyenge ige + főnév (conduct an investigation), hedge (probably, seems) és csupasz This/These alany.",
     },
   },
   en: {
@@ -76,6 +83,9 @@ const GM_I18N: Record<"hu" | "en", {
       trailing: "Trailing conn./dash",
       us: "US spelling",
       arch: "Same-archetype pair",
+      aux: "Auxiliaries/100 w",
+      passive: "Passive?",
+      weak: "Weak verb / hedge",
     },
     tips: {
       sentences: "Sentences in the paragraph. Target: 4–7 — one idea, full arc.",
@@ -88,6 +98,9 @@ const GM_I18N: Record<"hu" | "en", {
       trailing: "Sentence-final however/though/therefore (even before a citation) and em/en dashes as punctuation.",
       us: "British spellings (-ise, -our, -re, labelled…) and punctuation outside closing quotes.",
       arch: "Two adjacent sentences of the same archetype (S2/S3/S5/S6) — structural repetition.",
+      aux: "be/have/can/could/would/should/may/might per 100 words (skill 3.1). Target: ≤8.",
+      passive: "Possible passive constructions (regex; adjectival uses also match). Target: ≤1.",
+      weak: "Light verb + noun (conduct an investigation), hedges (probably, seems), and bare This/These subjects.",
     },
   },
 };
@@ -110,7 +123,7 @@ export interface OrganizerHost {
   histDepth(): number;
   requestSnapshot(file: TFile, immediate: boolean): void;
   /** Tier1 stílus-ellenőrzés egy bekezdésen (null = motor nem elérhető). */
-  styleCheck?(text: string): Promise<StyleCheckLike | null>;
+  styleCheck?(text: string): Promise<StyleCheckLike | { engineError: string } | null>;
 }
 
 /** A stílus-ellenőrző kimenetének a metrika-sávhoz szükséges szelete. */
@@ -123,6 +136,7 @@ export interface StyleCheckLike {
     s1_words: number;
     burstiness_ok_ratio: number;
     fronted_subordinate: number;
+    aux_per_100w?: number | null;
     archetypes: string[];
   };
 }
@@ -472,14 +486,24 @@ export class OrganizerView extends ItemView {
     }
   }
 
+  /** A követett jegyzet szerkesztője. Ha a jegyzet több panelben is nyitva van,
+   *  az aktív, különben a szerkesztő (nem olvasó) módú panelé — az olvasó nézet
+   *  kurzora mozdulatlan, és beragasztaná a metrika-sávot. */
   private trackedEditor(): Editor | null {
+    const path = this.trackedFile?.path;
+    const active = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (active && active.file?.path === path && active.getMode() === "source") {
+      return active.editor;
+    }
+    let fallback: Editor | null = null;
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const v = leaf.view;
-      if (v instanceof MarkdownView && v.file?.path === this.trackedFile?.path) {
-        return v.editor;
+      if (v instanceof MarkdownView && v.file?.path === path) {
+        if (v.getMode() === "source") return v.editor;
+        fallback ??= v.editor;
       }
     }
-    return null;
+    return fallback;
   }
 
   private scheduleRender(): void {
@@ -654,10 +678,11 @@ export class OrganizerView extends ItemView {
     const res = await this.host.styleCheck(text);
     this.gmLastText = text;
     this.metricsEl.empty();
-    if (!res) {
+    if (!res || "engineError" in res) {
+      const reason = res && "engineError" in res ? res.engineError : "";
       this.metricsEl.createDiv({
         cls: "pp-gm-row pp-hist-muted",
-        text: T.engineMissing,
+        text: reason ? `${T.engineMissing} — ${reason}` : T.engineMissing,
       });
       return;
     }
@@ -695,6 +720,14 @@ export class OrganizerView extends ItemView {
       { key: "arch",
         val: String(count(res.warnings, "same-archetype")), target: "0",
         ok: count(res.warnings, "same-archetype") === 0 },
+      { key: "aux", val: p.aux_per_100w == null ? "–" : String(p.aux_per_100w),
+        target: "≤8", ok: p.aux_per_100w != null && p.aux_per_100w <= 8 },
+      { key: "passive", val: String(count(res.warnings, "passive?")),
+        target: "≤1", ok: count(res.warnings, "passive?") <= 1 },
+      { key: "weak",
+        val: String(count(res.warnings, "light-verb", "hedge", "bare-demonstrative")),
+        target: "0",
+        ok: count(res.warnings, "light-verb", "hedge", "bare-demonstrative") === 0 },
     ];
 
     const okCount = rows.filter((r) => r.ok).length;

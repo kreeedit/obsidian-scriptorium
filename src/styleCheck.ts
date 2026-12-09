@@ -87,13 +87,21 @@ function paragraphAtCursor(
 export async function runStyleCheckRaw(
   host: StyleCheckHost,
   text: string,
-): Promise<CheckResult | null> {
+): Promise<CheckResult | { engineError: string }> {
   const res = await runChecker(host, text, false);
-  if (res.code === -1 || !res.out) return null;
+  if (res.code === -1) {
+    console.error("[scriptorium] style_check spawn:", host.pythonPath, host.scriptPath, res.err);
+    return { engineError: res.err.slice(0, 200) };
+  }
+  if (!res.out) {
+    console.error("[scriptorium] style_check üres kimenet (exit:", res.code + "):", res.err.slice(0, 400));
+    return { engineError: `exit ${res.code}: ${res.err.slice(0, 200)}` };
+  }
   try {
     return JSON.parse(res.out) as CheckResult;
-  } catch {
-    return null;
+  } catch (e) {
+    console.error("[scriptorium] style_check parse:", e, res.out.slice(0, 400));
+    return { engineError: "értelmezhetetlen kimenet (lásd konzol)" };
   }
 }
 
