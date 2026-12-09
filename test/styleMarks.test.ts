@@ -13,11 +13,15 @@ const bs = blocks(doc);
 ok(bs.length === out.paragraphs.length, `blokkszám = motor bekezdésszám (${bs.length}/${out.paragraphs.length})`);
 const marks = bs.flatMap((b, i) => (skipBlock(b.text) ? [] : marksFor(b.text, b.start, out.paragraphs[i])));
 const at = (w: string) => marks.find((m) => doc.slice(m.from, m.to) === w);
-ok(!!at("highlight") && at("highlight")!.replace.includes("reveal"), "highlight aláhúzva, reveal javaslat");
-ok(at("organised")?.replace[0] === "organized", "organised → organized");
-ok(at("saiones")?.replace[0] === "*saiones*", "saiones → dőlt");
+ok(!!at("highlight") && at("highlight")!.replace.some((r) => r.text === "reveal"), "highlight aláhúzva, reveal javaslat");
+ok(at("organised")?.replace[0]?.text === "organized", "organised → organized");
+ok(at("saiones")?.replace[0]?.text === "*saiones*", "saiones → dőlt");
 ok(at("Moreover,")?.kind === "hard", "Moreover, hard");
 ok(!marks.some((m) => m.from < doc.indexOf("# Head")), "frontmatter jelöletlen");
+const pas = marks.find((m) => doc.slice(m.from, m.to).startsWith("were organised"));
+const sent = "The registers were organised by the scribes.";
+ok(!!pas && doc.slice(pas.replace[0].from, pas.replace[0].to) === sent, "passzív: a csere az egész mondatot fedi");
+ok(pas?.replace[0].text === "The scribes organised the registers.", `passzív → cselekvő (${pas?.replace[0]?.text})`);
 
 const t = Text.of(["Moreover, the corpus is very large."]);
 const apply = (from: number, to: number, rep: string) => {

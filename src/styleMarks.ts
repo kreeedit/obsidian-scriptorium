@@ -1,6 +1,6 @@
 import { StateEffect, StateField, Text } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView } from "@codemirror/view";
-import { Menu } from "obsidian";
+import { Menu, Notice } from "obsidian";
 import type { CheckResult, Finding } from "./styleCheck";
 
 /**
@@ -14,7 +14,15 @@ export interface Mark {
   to: number;
   kind: "hard" | "warn" | "info";
   msg: string;
-  replace: string[];
+  /** csere-javaslatok; a felváltott tartomány (pl. passzívnál az egész mondat) eltérhet az aláhúzástól */
+  replace: Replacement[];
+}
+
+export interface Replacement {
+  text: string; // "" = törlés
+  from: number;
+  to: number;
+  orig: string; // a felváltandó szöveg a jelöléskor
 }
 
 // csak a szóhoz/kifejezéshez köthető szabályok (a bekezdés-szintűek a metrika-sávban maradnak)
@@ -63,12 +71,17 @@ export function marksFor(text: string, offset: number, r: CheckResult): Mark[] {
     while (i >= 0 && used.has(`${f.rule}:${i}`)) i = text.indexOf(ex, i + 1);
     if (i < 0) return; // pl. citáció-maszkot tartalmazó kivonat
     used.add(`${f.rule}:${i}`);
+    // a felváltandó rész: a target azon előfordulása, amely az aláhúzott szót tartalmazza
+    const target = f.target ?? ex;
+    let ti = text.indexOf(target);
+    while (ti >= 0 && !(ti <= i && i + ex.length <= ti + target.length)) ti = text.indexOf(target, ti + 1);
+    const replace: Replacement[] =
+      ti < 0 ? [] : (f.replace ?? []).map((t) => ({ text: t, from: offset + ti, to: offset + ti + target.length, orig: target }));
     const key = `${i}:${ex.length}`;
     const old = byRange.get(key);
-    const replace = f.replace ?? [];
     if (old) {
       old.msg += `\n${f.msg}`;
-      old.replace = [...new Set([...old.replace, ...replace])];
+      old.replace.push(...replace.filter((r) => !old.replace.some((o) => o.text === r.text)));
       if (RANK[kind] < RANK[old.kind]) old.kind = kind;
     } else {
       byRange.set(key, { from: offset + i, to: offset + i + ex.length, kind, msg: f.msg, replace });
@@ -133,13 +146,24 @@ const clickMenu = EditorView.domEventHandlers({
     });
     if (!hit) return false;
     const { from, to, m } = hit as { from: number; to: number; m: Mark };
+    const shift = from - m.from; // a dokumentum a jelölés óta eltolódhatott (a mark map-elődik, a spec nem)
     const menu = new Menu();
-    for (const rep of m.replace) {
+    for (const r of m.replace) {
+      const rep = r.text;
       menu.addItem((i) =>
         i.setTitle(rep === "" ? "Törlés" : `→ ${rep}`).setIcon(rep === "" ? "eraser" : "replace").onClick(() => {
-          const changes = replacementChanges(view.state.doc, from, to, rep);
+          const rf = r.from + shift, rt = r.to + shift;
+          if (view.state.doc.sliceString(rf, rt) !== r.orig) {
+            // a mondat a jelölés óta változott: a régi szövegű csere felülírná a módosítást
+            new Notice("A szöveg a jelölés óta változott — várj egy pillanatot az újraellenőrzésre.");
+            return;
+          }
+          const changes = replacementChanges(view.state.doc, rf, rt, rep);
+          const ph = rep.indexOf("[agent]"); // helyőrző: kijelöljük, hogy a szerző rögtön átírja
+          const selection = ph >= 0 ? { anchor: rf + ph, head: rf + ph + 7 } : undefined;
           // a mark a csere után is a helyén maradna: az új szövegre is töröljük
-          view.dispatch({ changes, effects: rep ? setMarks.of({ from, to: from + rep.length, marks: [] }) : [] });
+          view.dispatch({ changes, selection, effects: rep ? setMarks.of({ from: rf, to: rf + rep.length, marks: [] }) : [] });
+          if (selection) view.focus();
         }),
       );
     }

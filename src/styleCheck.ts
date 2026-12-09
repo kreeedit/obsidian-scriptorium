@@ -22,6 +22,8 @@ export interface Finding {
   suggest?: string;
   /** gépi csere-lista; "" = törlés */
   replace?: string[];
+  /** a csere által felváltott szövegrész, ha nem azonos az excerpttel (pl. az egész mondat) */
+  target?: string;
 }
 
 export interface CheckProfile {
