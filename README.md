@@ -1,6 +1,6 @@
 # Scriptorium
 
-Scriptorium is an academic writing suite for [Obsidian](https://obsidian.md) built for this specific research workflow. **Work in progress, not yet ready for general use.** Is is built on the top of an Eco-style Zettelkasten (slip-box) mix workflow built on a funnel principle: primary sources and literature notes are distilled through atomic ideas and permanent notes into drafts and finished papers, with every claim staying linked to its bibliography along the way. The plugin therefore assumes that workflow's conventions, literature notes named by their BibTeX citekey, a 'references.bib' (Better BibTeX) export (from Zotero), and companion Python scripts for style checking, enhanced with targeted LLM suggestions.
+Scriptorium is an academic writing suite for [Obsidian](https://obsidian.md) built for this specific research workflow. **Work in progress, not yet ready for general use.** It is built on top of an Eco-style Zettelkasten (slip-box) mix workflow built on a funnel principle: primary sources and literature notes are distilled through atomic ideas and permanent notes into drafts and finished papers, with every claim staying linked to its bibliography along the way. The plugin therefore assumes that workflow's conventions, literature notes named by their BibTeX citekey, a 'references.bib' (Better BibTeX) export (from Zotero), and companion Python scripts for style checking, enhanced with targeted LLM suggestions.
 
 Modules:
 
