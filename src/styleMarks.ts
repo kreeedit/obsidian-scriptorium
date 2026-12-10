@@ -13,7 +13,7 @@ import { diffPreviewExtension, openPreview, Variant } from "./diffPreview";
 export interface Mark {
   from: number;
   to: number;
-  kind: "hard" | "warn" | "info" | "flow";
+  kind: "hard" | "warn" | "info" | "flow" | "phrase";
   msg: string;
   /** csere-javaslatok; a felváltott tartomány (pl. passzívnál az egész mondat) eltérhet az aláhúzástól */
   replace: Replacement[];
@@ -30,9 +30,9 @@ export interface Replacement {
 // csak a szóhoz/kifejezéshez köthető szabályok (a bekezdés-szintűek a metrika-sávban maradnak)
 const MARK_RULES = new Set([
   "hard-ban", "uk-spelling", "soft-ban", "hedge", "passive?",
-  "light-verb", "bare-demonstrative", "italics", "flow",
+  "light-verb", "bare-demonstrative", "italics", "flow", "phrasebank",
 ]);
-const RANK = { hard: 0, warn: 1, info: 2, flow: 3 };
+const RANK = { hard: 0, warn: 1, info: 2, flow: 3, phrase: 4 };
 
 /** Marks for [from,to] are replaced by `marks` (positions in the new document). */
 export const setMarks = StateEffect.define<{ from: number; to: number; marks: Mark[] }>();
@@ -79,6 +79,7 @@ export function marksFor(text: string, offset: number, r: CheckResult): Mark[] {
       placed.set(pk, i);
     }
     if (f.rule === "flow") kind = "flow";
+    if (f.rule === "phrasebank") kind = "phrase"; // Phrasebank-ajánlat: magenta, a többi jelzéstől megkülönböztetve
     // a felváltandó rész: a target azon előfordulása, amely az aláhúzott szót tartalmazza
     const target = f.target ?? ex;
     let ti = text.indexOf(target);
