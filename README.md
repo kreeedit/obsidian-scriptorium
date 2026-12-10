@@ -1,6 +1,6 @@
 # Scriptorium
 
-An academic writing suite for [Obsidian](https://obsidian.md). **Work in progress — not yet ready for general use.**
+Scriptorium is an academic writing suite for [Obsidian](https://obsidian.md) built for this specific research workflow. **Work in progress, not yet ready for general use.** Is is built on the top of an Eco-style Zettelkasten (slip-box) mix workflow built on a funnel principle: primary sources and literature notes are distilled through atomic ideas and permanent notes into drafts and finished papers, with every claim staying linked to its bibliography along the way. The plugin therefore assumes that workflow's conventions, literature notes named by their BibTeX citekey, a 'references.bib' (Better BibTeX) export (from Zotero), and companion Python scripts for style checking, enhanced with targeted LLM suggestions.
 
 Modules:
 
@@ -12,12 +12,6 @@ Modules:
 - **Style check & live underlining** — paragraph-level prose checks via an external Python engine (`style_check.py`); dotted underlines on findings with click-to-replace suggestions, and in-text diff preview for accepting rewrites.
 - **LLM rewrites & translation** — when no rule-based replacement exists, sentence rewrites come from a configurable LLM provider (the style script's own default engine, DeepInfra, Claude via Pro/Max subscription or API key, OpenAI, Gemini, or a local OpenAI-compatible server such as Ollama). A right-click menu item translates the selection or current paragraph into academic English in place, preserving Markdown, wikilinks, and citations.
 - **Pandoc export** — UI for a pandoc + CSL export pipeline (external `publish.py` CLI).
-
-## The workflow behind it
-
-Scriptorium is the writing end of an Eco-style Zettelkasten (slip-box) workflow built on a funnel principle: primary sources and literature notes are distilled through atomic ideas and permanent notes into drafts and finished papers, with every claim staying linked to its bibliography along the way. The plugin therefore assumes that workflow's conventions — literature notes named by their BibTeX citekey, a `references.bib` (Better BibTeX) export, and companion Python scripts for style checking, LLM suggestions, and translation — and several features will stay inert without them.
-
-Built for this specific research workflow; expect rough edges and breaking changes.
 
 ## Build
 
