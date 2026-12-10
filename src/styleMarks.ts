@@ -168,7 +168,9 @@ export function sentenceAt(raw: string, pos: number) {
   const k = spans.findIndex(([f, t]) => pos - b.start >= f && pos - b.start <= t);
   if (k < 0) return null;
   const at = (j: number) => (spans[j] ? b.text.slice(spans[j][0], spans[j][1]) : "");
-  return { from: b.start + spans[k][0], to: b.start + spans[k][1], text: at(k), prev: at(k - 1), next: at(k + 1) };
+  // a bekezdés mondathosszai (szó) + a célmondat helye: a javaslatkérő bekezdésszintű ritmusához
+  const lengths = spans.map(([f, t]) => b.text.slice(f, t).split(/\s+/).filter(Boolean).length);
+  return { from: b.start + spans[k][0], to: b.start + spans[k][1], text: at(k), prev: at(k - 1), next: at(k + 1), lengths, index: k };
 }
 
 async function llmMenu(view: EditorView, pos: number, hits: { m: Mark }[], at: { x: number; y: number }): Promise<void> {
@@ -178,7 +180,7 @@ async function llmMenu(view: EditorView, pos: number, hits: { m: Mark }[], at: {
   const reasons = [...new Set(hits.flatMap((h) => h.m.msg.split("\n")))];
   const seq = reasons.join(" ").match(/bekezdés: (S[0-9S-]+)/)?.[1] ?? "";
   const wait = new Notice("Javaslatok kérése…", 0);
-  const res = await suggester({ sentence: s.text, prev: s.prev, next: s.next, reasons, seq });
+  const res = await suggester({ sentence: s.text, prev: s.prev, next: s.next, reasons, seq, lengths: s.lengths, index: s.index });
   wait.hide();
   if (res.error || !res.variants?.length) {
     new Notice(res.error ? `LLM-javaslat: ${res.error}` : "Az LLM nem adott használható változatot.");

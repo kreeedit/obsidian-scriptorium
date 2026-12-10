@@ -33,6 +33,7 @@ ok(flow?.replace[0]?.label === "S5 összevonás (;)" && flow.replace[0].orig ===
 const sa = sentenceAt("Intro.\n\nThe registers survive (Kehr 1901). They were copied in Rome. Then lost.", 45);
 ok(sa?.text === "They were copied in Rome." && sa.prev === "The registers survive (Kehr 1901)." && sa.next === "Then lost.",
    `sentenceAt: mondat + szomszédok (${sa?.text})`);
+ok(JSON.stringify(sa?.lengths) === "[5,5,2]" && sa?.index === 1, `sentenceAt: bekezdés-hosszok + hely (${JSON.stringify(sa?.lengths)}, ${sa?.index})`);
 
 {
   const orig = "The registers were copied by the scribes in 1200.";
