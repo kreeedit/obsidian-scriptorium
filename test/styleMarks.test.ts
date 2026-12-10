@@ -24,10 +24,10 @@ const sent = "The registers were organised by the scribes.";
 ok(!!pas && doc.slice(pas.replace[0].from, pas.replace[0].to) === sent, "passzív: a csere az egész mondatot fedi");
 ok(pas?.replace[0].text === "The scribes organised the registers.", `passzív → cselekvő (${pas?.replace[0]?.text})`);
 
-const doc2 = "The scribes copied the registers in 1200. They worked in the chancery of Rome.";
+const doc2 = "This register survived in Rome until 1200. This copy went to the chancery of Hungary.";
 const out2 = JSON.parse(spawnSync("python3", [`${homedir()}/github/vault-tools/style_check.py`], { input: doc2 }).stdout.toString());
 const flow = marksFor(doc2, 0, out2).find((m) => m.kind === "flow");
-ok(!!flow && doc2.slice(flow.from, flow.to) === "They worked", "ritmus: a mondat eleje aláhúzva");
+ok(!!flow && doc2.slice(flow.from, flow.to) === "This copy", "ritmus: a mondat eleje aláhúzva");
 ok(flow?.replace[0]?.label === "S5 összevonás (;)" && flow.replace[0].orig === doc2, "ritmus: S5 összevonás a két mondatra");
 
 const sa = sentenceAt("Intro.\n\nThe registers survive (Kehr 1901). They were copied in Rome. Then lost.", 45);

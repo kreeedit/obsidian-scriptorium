@@ -49,6 +49,7 @@ export interface CheckProfile {
   words_no_citations: number;
   s1_words: number;
   burstiness_ok_ratio: number;
+  max_band_run?: number;
   fronted_subordinate: number;
   archetypes: string[];
   [k: string]: unknown;
@@ -301,7 +302,7 @@ class StyleCheckModal extends Modal {
         text:
           `${prof.sentences} mondat · ${prof.words_no_citations} szó · ` +
           `S-típusok: ${(prof.archetypes as string[])?.join("–") ?? "?"} · ` +
-          `ritmus-OK: ${prof.burstiness_ok_ratio}`,
+          `leghosszabb egysávos sorozat: ${prof.max_band_run ?? "n/a"}`,
       });
       for (const f of r.hard_fails) {
         const row = body.createDiv({ cls: "pp-style-row pp-style-hard" });

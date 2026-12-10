@@ -47,7 +47,7 @@ const GM_I18N: Record<"hu" | "en", {
       banlist: "Tiltólista",
       trailing: "Kötőszó-vég / dash",
       us: "US-helyesírás",
-      arch: "Azonos S-szomszéd",
+      arch: "Ismételt nyitás",
       aux: "Segédige/100 szó",
       passive: "Passzív?",
       weak: "Gyenge ige / hedge",
@@ -56,13 +56,13 @@ const GM_I18N: Record<"hu" | "en", {
       sentences: "Mondatok száma a bekezdésben. Cél: 4–7 — egy gondolat, teljes ív.",
       words: "Szószám a zárójeles/pandoc-citációk nélkül. Cél: 90–180.",
       s1: "A nyitó (téma)mondat hossza. Cél: ≤18 szó — rövid, állításszerű belépő.",
-      rhythm: "Szomszédos mondatok hosszkülönbsége ≥30% (burstiness) — monotónia ellen. Zöld, ha minden párra teljesül.",
+      rhythm: "A leghosszabb sorozat, amelyben az egymást követő mondatok egy hosszsávba esnek (rövid ≤15, közepes 16–35, hosszú ≥36 szó). Zöld, ha 5-nél rövidebb. A szomszédos mondatok hosszát nem kell váltogatni.",
       fronted: "Although/While/Because/Whereas kezdetű mondatok száma. Max 1 bekezdésenként.",
       runon: "Túlfutó mondatok: >34 szó, >4 vessző vagy >1 tagmondat-koordinátor (and/but/so).",
       banlist: "Tiltott kifejezések: hype (groundbreaking), töltelék (in order to), dummy subject (It is clear that…), redundáns párok (end result).",
       trailing: "Mondatvégi however/though/therefore (citáció előtt is) és em/en-dash tagolásra.",
       us: "Brit helyesírás (-ise, -our, -re, labelled…) és idéző jelen kívüli írásjel.",
-      arch: "Két szomszédos, azonos S-típusú (S2/S3/S5/S6) mondat — szerkezeti ismétlődés.",
+      arch: "Két szomszédos mondat ugyanolyan nyitással: ellentétes kötőszó (But/Yet/However…) vagy This/These. Az azonos S-típusú szomszéd önmagában nem hiba.",
       aux: "be/have/can/could/would/should/may/might 100 szóra (skill 3.1). Cél: ≤8.",
       passive: "Lehetséges passzív szerkezetek (regex — a melléknévi használat is találat). Cél: ≤1.",
       weak: "Gyenge ige + főnév (conduct an investigation), hedge (probably, seems) és csupasz This/These alany.",
@@ -82,7 +82,7 @@ const GM_I18N: Record<"hu" | "en", {
       banlist: "Ban list",
       trailing: "Trailing conn./dash",
       us: "US spelling",
-      arch: "Same-archetype pair",
+      arch: "Repeated opener",
       aux: "Auxiliaries/100 w",
       passive: "Passive?",
       weak: "Weak verb / hedge",
@@ -91,13 +91,13 @@ const GM_I18N: Record<"hu" | "en", {
       sentences: "Sentences in the paragraph. Target: 4–7 — one idea, full arc.",
       words: "Word count excluding parenthetical/pandoc citations. Target: 90–180.",
       s1: "Length of the opening (topic) sentence. Target: ≤18 words.",
-      rhythm: "Adjacent sentences differ in length by ≥30% (burstiness). Green when every pair alternates.",
+      rhythm: "Longest run of consecutive sentences in one length band (short ≤15, mid 16–35, long ≥36 words). Green when shorter than 5. Neighbouring sentences need not alternate.",
       fronted: "Sentences opening with Although/While/Because/Whereas. Max 1 per paragraph.",
       runon: "Run-on candidates: >34 words, >4 commas, or >1 clause-level coordinator (and/but/so).",
       banlist: "Banned phrases: hype (groundbreaking), filler (in order to), dummy subjects (It is clear that…), redundant pairs (end result).",
       trailing: "Sentence-final however/though/therefore (even before a citation) and em/en dashes as punctuation.",
       us: "British spellings (-ise, -our, -re, labelled…) and punctuation outside closing quotes.",
-      arch: "Two adjacent sentences of the same archetype (S2/S3/S5/S6) — structural repetition.",
+      arch: "Two adjacent sentences with the same kind of opener: a contrast connective (But/Yet/However…) or This/These. Same-archetype neighbours alone are fine.",
       aux: "be/have/can/could/would/should/may/might per 100 words (skill 3.1). Target: ≤8.",
       passive: "Possible passive constructions (regex; adjectival uses also match). Target: ≤1.",
       weak: "Light verb + noun (conduct an investigation), hedges (probably, seems), and bare This/These subjects.",
@@ -135,6 +135,7 @@ export interface StyleCheckLike {
     words_no_citations: number;
     s1_words: number;
     burstiness_ok_ratio: number;
+    max_band_run?: number;
     fronted_subordinate: number;
     aux_per_100w?: number | null;
     archetypes: string[];
@@ -690,8 +691,7 @@ export class OrganizerView extends ItemView {
     const p = res.profile;
     const count = (ch: { rule: string }[], ...rules: string[]) =>
       ch.filter((f) => rules.includes(f.rule)).length;
-    const pairs = Math.max(0, p.sentences - 1);
-    const burstPct = Math.round((p.burstiness_ok_ratio ?? 0) * 100);
+    const bandRun = p.max_band_run; // régebbi motor nem küldi: ilyenkor „–”, nem 0
 
     const rows: { key: GmKey; val: string; target: string; ok: boolean }[] = [
       { key: "sentences", val: String(p.sentences), target: "4–7",
@@ -700,9 +700,8 @@ export class OrganizerView extends ItemView {
         ok: p.words_no_citations >= 90 && p.words_no_citations <= 180 },
       { key: "s1", val: `${p.s1_words}`, target: "≤18",
         ok: p.s1_words > 0 && p.s1_words <= 18 },
-      { key: "rhythm", val: pairs ? `${burstPct}%` : "–",
-        target: gmLang() === "hu" ? "≥30% mind" : "≥30% all",
-        ok: pairs > 0 && p.burstiness_ok_ratio >= 1 },
+      { key: "rhythm", val: bandRun == null ? "–" : String(bandRun),
+        target: "<5", ok: bandRun != null && bandRun < 5 },
       { key: "fronted", val: String(p.fronted_subordinate),
         target: "≤1", ok: p.fronted_subordinate <= 1 },
       { key: "runon", val: String(count(res.hard_fails, "run-on")),
@@ -718,8 +717,8 @@ export class OrganizerView extends ItemView {
         target: "0",
         ok: count(res.hard_fails, "uk-spelling", "quote-punct") === 0 },
       { key: "arch",
-        val: String(count(res.warnings, "same-archetype")), target: "0",
-        ok: count(res.warnings, "same-archetype") === 0 },
+        val: String(count(res.warnings, "repeat-opener")), target: "0",
+        ok: count(res.warnings, "repeat-opener") === 0 },
       { key: "aux", val: p.aux_per_100w == null ? "–" : String(p.aux_per_100w),
         target: "≤8", ok: p.aux_per_100w != null && p.aux_per_100w <= 8 },
       { key: "passive", val: String(count(res.warnings, "passive?")),
