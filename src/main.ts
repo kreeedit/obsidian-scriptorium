@@ -5,6 +5,7 @@ import { homedir } from "os";
 import { dirname, join } from "path";
 import { ExportModal } from "./exportModal";
 import { openInsertNoteContentModal } from "./insertNoteContent";
+import { openPhrasebank } from "./phrasebank";
 import {
   applyReorder,
   getModelSafe,
@@ -125,6 +126,12 @@ export default class ScriptoriumPlugin extends Plugin {
         const file = this.app.workspace.getActiveFile();
         if (file) this.openFor(file);
       },
+    });
+
+    this.addCommand({
+      id: "insert-phrasebank-phrase",
+      name: "Phrasebank: akadémiai kifejezés beszúrása a kurzorhoz…",
+      editorCallback: (editor) => void openPhrasebank(this.app, editor),
     });
 
     this.addCommand({
