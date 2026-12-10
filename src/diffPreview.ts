@@ -68,12 +68,12 @@ class BarWidget extends WidgetType {
       };
     };
     if (variants.length > 1) {
-      btn("‹", "Előző változat", () => show(view, { variants, idx: (idx + variants.length - 1) % variants.length }));
+      btn("‹", "Előző változat (←)", () => step(view, -1));
       bar.createSpan({ text: `${idx + 1}/${variants.length}`, cls: "pp-prev-count" });
-      btn("›", "Következő változat", () => show(view, { variants, idx: (idx + 1) % variants.length }));
+      btn("›", "Következő változat (→)", () => step(view, 1));
     }
     if (variants[idx].label) bar.createSpan({ text: variants[idx].label, cls: "pp-prev-label" });
-    btn("✓ Elfogad", "Elfogad (Ctrl+Enter)", () => accept(view));
+    btn("✓ Elfogad", "Elfogad (Enter)", () => accept(view));
     btn("✗ Elvet", "Elvet (Esc)", () => show(view, null));
     return bar;
   }
@@ -108,6 +108,15 @@ function show(view: EditorView, p: Preview | null): void {
   view.dispatch({ effects: setPreview.of(p) });
 }
 
+/** Lapozás a változatok között (körbe); false, ha nincs nyitott előnézet. */
+function step(view: EditorView, d: number): boolean {
+  const p = view.state.field(previewField, false);
+  if (!p) return false;
+  const n = p.variants.length;
+  if (n > 1) show(view, { variants: p.variants, idx: (p.idx + d + n) % n });
+  return true; // nyitott előnézetnél a nyíl nem mozgatja a kurzort
+}
+
 function accept(view: EditorView): boolean {
   const p = view.state.field(previewField, false);
   if (!p) return false;
@@ -136,6 +145,10 @@ export function diffPreviewExtension() {
     previewField,
     Prec.highest(
       keymap.of([
+        // nyitott előnézetnél: ←/→ lapoz, Enter elfogad, Esc elvet; különben a billentyű továbbmegy
+        { key: "ArrowLeft", run: (v) => step(v, -1) },
+        { key: "ArrowRight", run: (v) => step(v, 1) },
+        { key: "Enter", run: (v) => accept(v) },
         { key: "Mod-Enter", run: (v) => accept(v) },
         { key: "Escape", run: (v) => (v.state.field(previewField, false) ? (show(v, null), true) : false) },
       ]),
