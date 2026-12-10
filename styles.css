@@ -116,7 +116,6 @@
 .pp-sm-warn { text-decoration-color: var(--color-orange); }
 .pp-sm-info { text-decoration-color: var(--text-accent); }
 .pp-sm-flow { text-decoration-color: var(--color-purple); }
-.pp-sm-phrase { text-decoration-color: magenta; }
 
 /* Csere-előnézet a szövegben (diffPreview.ts): a törölt szavak .pp-del (fent), az újak zölden, a mondat végén sáv */
 .pp-ins { color: var(--color-green); background: rgba(var(--color-green-rgb), 0.12); border-radius: 3px; padding: 0 2px; margin: 0 1px; }

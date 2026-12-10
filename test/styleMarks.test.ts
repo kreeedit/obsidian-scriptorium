@@ -30,15 +30,6 @@ const flow = marksFor(doc2, 0, out2).find((m) => m.kind === "flow");
 ok(!!flow && doc2.slice(flow.from, flow.to) === "This copy", "ritmus: a mondat eleje aláhúzva");
 ok(flow?.replace[0]?.label === "S5 összevonás (;)" && flow.replace[0].orig === doc2, "ritmus: S5 összevonás a két mondatra");
 
-{
-  const d = "The chancery plays a pivotal role in the spread. It grew.";
-  const pm = marksFor(d, 0, { ok: true, hard_fails: [], warnings: [], info: [{ rule: "phrasebank", sentence: 0,
-    excerpt: "plays a pivotal role in", msg: "Phrasebank", target: "The chancery plays a pivotal role in the spread.",
-    replace: ["The chancery is central to the spread."], labels: ["Phrasebank · Importance"] }], profile: {} } as never);
-  ok(pm.length === 1 && pm[0].kind === "phrase" && pm[0].replace[0]?.orig === "The chancery plays a pivotal role in the spread.",
-     "Phrasebank-ajánlat: külön jelölésfajta, a csere az egész mondatot fedi");
-}
-
 const sa = sentenceAt("Intro.\n\nThe registers survive (Kehr 1901). They were copied in Rome. Then lost.", 45);
 ok(sa?.text === "They were copied in Rome." && sa.prev === "The registers survive (Kehr 1901)." && sa.next === "Then lost.",
    `sentenceAt: mondat + szomszédok (${sa?.text})`);
